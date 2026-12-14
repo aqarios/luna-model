@@ -15,7 +15,7 @@ OVERVIEW
 ================================================================================
 
 The dependencies are licensed under the following licenses:
-  - MIT License (MIT): 157
+  - MIT License (MIT): 152
   - Apache License 2.0 (Apache-2.0): 9
   - BSD 3-Clause "New" or "Revised" License (BSD-3-Clause): 4
   - BSD 2-Clause "Simplified" License (BSD-2-Clause): 2
@@ -34,8 +34,8 @@ Apache License 2.0 (Apache-2.0)
 ================================================================================
 
 Applies to the following dependencies:
-  * luna-model-ffi 0.8.0
-  * luna-model-ffi-derive 0.8.0
+  * luna-model-ffi 0.8.1
+  * luna-model-ffi-derive 0.8.1
 
 --------------------------------------------------------------------------------
 
@@ -1183,7 +1183,7 @@ BSD 2-Clause "Simplified" License (BSD-2-Clause)
 ================================================================================
 
 Applies to the following dependency:
-  * zstd-sys 2.1.3+zstd.1.5.7
+  * zstd-sys 2.2.0+zstd.1.6.0
 
 --------------------------------------------------------------------------------
 
@@ -1223,9 +1223,9 @@ BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 ================================================================================
 
 Applies to the following dependencies:
-  * zstd-safe 8.3.0
-  * zstd-sys 2.1.3+zstd.1.5.7
-  * zstd 0.14.4
+  * zstd-safe 8.4.0
+  * zstd-sys 2.2.0+zstd.1.6.0
+  * zstd 0.14.5
 
 --------------------------------------------------------------------------------
 
@@ -1388,9 +1388,9 @@ Applies to the following dependencies:
   * num-rational 0.4.2
   * num-traits 0.2.19
   * num 0.4.3
-  * regex-automata 0.4.16
-  * regex-syntax 0.8.11
-  * regex 1.13.1
+  * regex-automata 0.4.19
+  * regex-syntax 0.8.12
+  * regex 1.13.2
 
 --------------------------------------------------------------------------------
 
@@ -1426,7 +1426,7 @@ MIT License (MIT)
 ================================================================================
 
 Applies to the following dependency:
-  * uuid 1.29.2
+  * uuid 1.29.3
 
 --------------------------------------------------------------------------------
 
@@ -2156,11 +2156,8 @@ MIT License (MIT)
 ================================================================================
 
 Applies to the following dependencies:
-  * logos-codegen 0.15.1
   * logos-codegen 0.16.1
-  * logos-derive 0.15.1
   * logos-derive 0.16.1
-  * logos 0.15.1
   * logos 0.16.1
 
 --------------------------------------------------------------------------------
@@ -2193,7 +2190,7 @@ MIT License (MIT)
 ================================================================================
 
 Applies to the following dependency:
-  * smallvec 1.16.5
+  * smallvec 1.16.6
 
 --------------------------------------------------------------------------------
 
@@ -2368,38 +2365,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-
-
-================================================================================
-MIT License (MIT)
-================================================================================
-
-Applies to the following dependency:
-  * beef 0.5.2
-
---------------------------------------------------------------------------------
-
-Copyright (c) 2020 Maciej Hirsz <hello@maciej.codes>
-
-The MIT License (MIT)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 
 ================================================================================
@@ -2684,7 +2649,7 @@ MIT License (MIT)
 ================================================================================
 
 Applies to the following dependency:
-  * rand 0.10.3
+  * rand 0.10.5
 
 --------------------------------------------------------------------------------
 
@@ -3048,7 +3013,7 @@ MIT License (MIT)
 ================================================================================
 
 Applies to the following dependency:
-  * rustc-hash 2.1.3
+  * rustc-hash 2.1.4
 
 --------------------------------------------------------------------------------
 
@@ -3081,12 +3046,11 @@ MIT License (MIT)
 ================================================================================
 
 Applies to the following dependencies:
-  * anyhow 1.0.104
+  * anyhow 1.0.105
   * fastrand 2.5.0
   * global_counter 0.2.2
   * inventory 0.3.24
   * itoa 1.0.18
-  * lazy_static 1.5.1
   * linux-raw-sys 0.12.1
   * once_cell 1.21.4
   * portable-atomic-util 0.2.7
@@ -3094,8 +3058,8 @@ Applies to the following dependencies:
   * prettyplease 0.3.0
   * proc-macro2 1.0.107
   * prost-reflect 0.16.5
-  * protox-parse 0.9.0
-  * protox 0.9.1
+  * protox-parse 0.10.0
+  * protox 0.10.0
   * quote 1.0.47
   * rustix 1.1.6
   * rustversion 1.0.22
