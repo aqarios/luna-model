@@ -4,8 +4,8 @@
 
   #define LUNA_MODEL_VERSION_MAJOR 0
   #define LUNA_MODEL_VERSION_MINOR 8
-  #define LUNA_MODEL_VERSION_PATCH 1
-  #define LUNA_MODEL_VERSION "0.8.1"
+  #define LUNA_MODEL_VERSION_PATCH 2
+  #define LUNA_MODEL_VERSION "0.8.2"
 
   /* Packed 0xMMmmpp. */
   #define LUNA_MODEL_VERSION_HEX                          \

@@ -630,7 +630,7 @@ dependencies = [
 
 [[package]]
 name = "js-lunamodel"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "luna-model",
  "napi",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "luna-model"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "lunamodel-core",
  "lunamodel-error",
@@ -748,7 +748,7 @@ dependencies = [
 
 [[package]]
 name = "luna-model-ffi"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "enumset",
  "indexmap",
@@ -762,7 +762,7 @@ dependencies = [
 
 [[package]]
 name = "luna-model-ffi-derive"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "quote",
  "syn 3.0.10",
@@ -770,11 +770,11 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-capi"
-version = "0.8.1"
+version = "0.8.2"
 
 [[package]]
 name = "lunamodel-capi-handle"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "lunamodel-capi",
  "lunamodel-core",
@@ -786,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-capi-host"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "cbindgen",
  "indexmap",
@@ -808,7 +808,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-capi-plugin"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "lunamodel-capi",
  "lunamodel-capi-handle",
@@ -819,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-capi-plugin-proto"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "luna-model-ffi",
  "prost",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-capi-pyffi"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "lunamodel-capi",
  "pyo3",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-core"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "bitvec",
  "derive_more",
@@ -862,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-error"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "prost",
  "pyo3",
@@ -872,7 +872,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-fmt"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "indexmap",
  "lunamodel-core",
@@ -888,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-hashing"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "lunamodel-core",
  "lunamodel-types",
@@ -897,7 +897,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-python"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "derive_more",
  "indexmap",
@@ -926,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-python-macros"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -935,7 +935,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-serializer"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "bitvec",
  "indexmap",
@@ -952,7 +952,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-transform"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "anyhow",
  "derive_more",
@@ -974,7 +974,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-translate"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "indexmap",
  "lunamodel-core",
@@ -986,7 +986,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-transpiler"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "anyhow",
  "lunamodel-core",
@@ -998,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-transpiler-macros"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-types"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "derive_more",
  "enumset",
@@ -1020,7 +1020,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-unwind"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "lunamodel-unwindable",
  "lunamodel-unwinder",
@@ -1028,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-unwindable"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1037,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-unwinder"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "lunamodel-error",
  "pyo3",
@@ -1045,7 +1045,7 @@ dependencies = [
 
 [[package]]
 name = "lunamodel-utils"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "lunamodel-error",
  "num",
@@ -1492,7 +1492,7 @@ dependencies = [
 
 [[package]]
 name = "pylm"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "lunamodel-capi-host",
  "lunamodel-capi-pyffi",
