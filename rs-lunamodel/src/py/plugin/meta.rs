@@ -54,6 +54,12 @@ macro_rules! py_meta_analysis_plugin {
             }
         }
 
+        impl $crate::py::PluginResultType<$result> for $logic {
+            fn result_type_tag() -> &'static str {
+                <<$logic as $crate::plugin::MetaAnalysisPass>::Output as $crate::plugin::AnalysisResult>::static_type_tag()
+            }
+        }
+
         // ---- pass class ----
         #[::pyo3::pyclass]
         $vis struct $py($logic);

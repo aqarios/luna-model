@@ -11,6 +11,7 @@ import pytest
 import luna_model
 from luna_model import Model, Sense, Solution, Vtype
 from luna_model.transformation import AnalysisPass, PassManager
+from luna_model.transformation.key import AnalysisKey
 from luna_model.transformation.passes import ChangeSensePass, MinValueForConstraintAnalysis
 
 # Typed protobuf class generated from `protos/variable_count.proto` by conftest (via `protoc`),
@@ -205,3 +206,44 @@ def test_control_flow_plan_runs_chosen_steps(plugin):
 
     # The plan's single transform step renamed the model, just like RenamePass.forward does.
     assert out.model.name == "renamed-by-py-plugin"
+
+
+def _three_variables() -> Model:
+    model = Model("m")
+    vs = model.add_variables("x", 3)
+    model.objective = vs.sum()
+    return model
+
+
+def test_python_reads_plugin_analysis_result(plugin):
+    """Python reads a plugin analysis result from the run's context.
+
+    The result crosses the C ABI as bytes; ``require_analysis`` rebuilds it with the result class
+    the plugin registered for its type tag.
+    """
+    out = PassManager([plugin.CountVariablesAnalysis()]).run(_three_variables())
+
+    result = out.context.require_analysis(AnalysisKey("luna_plugin_ext::variable-count"))
+
+    assert isinstance(result, plugin.VariableCountResult)
+    assert VariableCount.FromString(bytes(result.serialize())).count == 3
+
+
+def test_python_reads_composite_and_meta_analysis_results(plugin):
+    """Composite and meta-analysis results are read back the same way."""
+    out = PassManager([plugin.CountFollowing(), plugin.RenameAndCount()]).run(_three_variables())
+
+    count = out.context.require_analysis(AnalysisKey("luna_plugin_ext::variable-count"))
+    assert VariableCount.FromString(bytes(count.serialize())).count == 3
+    following = out.context.require_analysis(AnalysisKey("luna_plugin_ext::following-count"))
+    assert isinstance(following, plugin.FollowingCountResult)
+
+
+def test_python_reads_missing_plugin_analysis_result(plugin):
+    """An analysis that never ran still raises, and the default still applies."""
+    out = PassManager([plugin.RenamePass()]).run(_three_variables())
+    key = AnalysisKey("luna_plugin_ext::variable-count")
+
+    with pytest.raises(Exception):
+        out.context.require_analysis(key)
+    assert out.context.require_analysis(key, default=7) == 7

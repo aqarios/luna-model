@@ -568,7 +568,7 @@ fn luna_plugin_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<plugin_e::FollowingCountTagArtifact>()?;
     m.add_class::<plugin_f::PickBranch>()?;
     // Only reversible passes (transforms + composites) register a backward handler; analyses and
-    // meta-analyses do not.
+    // meta-analyses only hand over their result class, so Python can read their results.
     luna_model_ffi::py::register_plugins!(
         m,
         transform: [
@@ -577,7 +577,8 @@ fn luna_plugin_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
             plugin_c::TagWithMinConstraintLogic,
             plugin_e::TagWithFollowingCountLogic
         ],
-        composite: [plugin_d::RenameAndCountLogic]
+        composite: [plugin_d::RenameAndCountLogic],
+        analysis: [plugin_a::CountVariablesLogic, plugin_e::CountFollowingLogic]
     )?;
     Ok(())
 }
