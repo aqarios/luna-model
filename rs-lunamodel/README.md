@@ -49,7 +49,8 @@ and an `Artifact`), `AnalysisPass`, `MetaAnalysisPass`, `CompositePass`, and `Co
 `py_transform_plugin!`, `py_analysis_plugin!`, `py_meta_analysis_plugin!`,
 `py_composite_plugin!`, and `py_control_flow_plugin!` turn a pass into a Python class, and
 `register_plugins!` in the `#[pymodule]` function registers the reversal handlers of the
-reversible passes. From Python:
+reversible passes and, for the passes in its `analysis:` group and the composites, the result
+classes that let Python read their results with `PassContext.require_analysis`. From Python:
 
 ```python
 import luna_model

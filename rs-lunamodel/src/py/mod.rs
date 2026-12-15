@@ -67,6 +67,27 @@ where
     (P::ID, py.get_type::<A>())
 }
 
+/// Links a plugin pass that produces an analysis result (an analysis, composite or meta-analysis
+/// pass) to the Python result class `R` its macro generated, so `register_plugins!` can hand that
+/// class to the host, which rebuilds the result with it when Python reads it from a `PassContext`.
+#[doc(hidden)]
+pub trait PluginResultType<R: PyTypeInfo> {
+    /// The [`AnalysisResult::static_type_tag`](crate::plugin::AnalysisResult::static_type_tag) of
+    /// the pass's result.
+    fn result_type_tag() -> &'static str;
+}
+
+/// Returns `(result type tag, R)` for a pass `P` linked to its result class `R` by
+/// [`PluginResultType`]. Used by `register_plugins!`.
+#[doc(hidden)]
+pub fn plugin_result_type<P, R>(py: Python<'_>) -> (&'static str, Bound<'_, PyType>)
+where
+    P: PluginResultType<R>,
+    R: PyTypeInfo,
+{
+    (P::result_type_tag(), py.get_type::<R>())
+}
+
 /// Converts a model-part set into a Python `set[luna_model.ModelPart]`. Used by the
 /// plugin-authoring macros.
 pub fn model_parts_to_py(py: Python<'_>, parts: EnumSet<ModelPart>) -> PyResult<Bound<'_, PySet>> {
