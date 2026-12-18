@@ -21,6 +21,7 @@ profile.json
 .vim
 
 # Python
+.asv/
 .hypothesis/
 .mypy_cache/
 .pytest_cache/
