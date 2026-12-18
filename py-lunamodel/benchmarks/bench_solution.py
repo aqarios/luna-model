@@ -15,6 +15,7 @@ class Solutions:
     params: ClassVar = ALL_MODELS
     param_names: ClassVar = ["model"]
     setup_cache = staticmethod(model_cache)
+    timeout = 600  # 0.5 needs more than the default 60 s for labs
 
     def setup(self, cache: dict, model: str) -> None:
         """Load the model and draw the samples for the evaluate benchmark."""
