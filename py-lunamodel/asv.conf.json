@@ -9,8 +9,9 @@
     "environment_type": "uv",
     "pythons": ["3.13"],
     "matrix": {"req": {"memray": [""]}},
-    "build_command": [],
-    "install_command": ["/bin/sh {conf_dir}/benchmarks/install-release.sh {conf_dir} {commit}"],
+    "build_command": [
+        "CARGO_TARGET_DIR={conf_dir}/../target/asv python -m pip wheel --no-deps -w {build_cache_dir} {build_dir}"
+    ],
     "benchmark_dir": "benchmarks",
     "env_dir": ".asv/env",
     "results_dir": ".asv/results",
