@@ -9,8 +9,6 @@
     "environment_type": "uv",
     "pythons": ["3.13"],
     "matrix": {"req": {"memray": [""]}},
-    // Benchmark the released wheels from PyPI instead of building each commit.
-    // install-release.sh fails on untagged commits, so only releases get results.
     "build_command": [],
     "install_command": ["/bin/sh {conf_dir}/benchmarks/install-release.sh {conf_dir} {commit}"],
     "benchmark_dir": "benchmarks",
