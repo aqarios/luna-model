@@ -571,9 +571,9 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 
 [[package]]
 name = "indexmap"
-version = "2.14.2"
+version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
+checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
@@ -608,6 +608,15 @@ name = "itertools"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
+dependencies = [
+ "either",
+]
+
+[[package]]
+name = "itertools"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de7aab33a5f321dcd218eee5771b2b5fab21fcc09c39b40b7e2adb8fd882bfe8"
 dependencies = [
  "either",
 ]
@@ -752,7 +761,7 @@ version = "0.8.2"
 dependencies = [
  "enumset",
  "indexmap",
- "itertools",
+ "itertools 0.16.0",
  "luna-model-ffi-derive",
  "lunamodel-capi",
  "lunamodel-types",
@@ -790,7 +799,7 @@ version = "0.8.2"
 dependencies = [
  "cbindgen",
  "indexmap",
- "itertools",
+ "itertools 0.16.0",
  "luna-model-ffi",
  "lunamodel-capi",
  "lunamodel-capi-handle",
@@ -844,7 +853,7 @@ dependencies = [
  "enumset",
  "global_counter",
  "indexmap",
- "itertools",
+ "itertools 0.16.0",
  "lunamodel-error",
  "lunamodel-types",
  "lunamodel-utils",
@@ -901,7 +910,7 @@ version = "0.8.2"
 dependencies = [
  "derive_more",
  "indexmap",
- "itertools",
+ "itertools 0.16.0",
  "lunamodel-capi",
  "lunamodel-capi-handle",
  "lunamodel-capi-plugin",
@@ -1417,7 +1426,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6e4d69d0fa3e7f6f9cf6b53a0e83e4fc99ba3586f65ce166cff30bd13bb4ad2"
 dependencies = [
  "heck",
- "itertools",
+ "itertools 0.15.0",
  "log",
  "multimap",
  "petgraph",
@@ -1436,7 +1445,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools",
+ "itertools 0.15.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -1658,9 +1667,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rustc-hash"
-version = "2.1.4"
+version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
+checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
 
 [[package]]
 name = "rustc_version"

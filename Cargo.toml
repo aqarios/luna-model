@@ -59,7 +59,7 @@ zstd = "0.14.0"
 either = "1.16.0"
 regex = "1.12.4"
 time = { version = "0.3.51", features = ["formatting"] }
-itertools = "0.15.0"
+itertools = "0.16.0"
 indexmap = "2.14.0"
 dyn-clone = "1.0.20"
 pad = "0.1.6"
