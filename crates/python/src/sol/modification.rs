@@ -3,7 +3,7 @@
 use lunamodel_unwind::*;
 use pyo3::{PyResult, pymethods};
 
-use crate::types::PyVtype;
+use crate::{args::PySolArg, types::PyVtype};
 
 use super::PySolution;
 use crate::utils::VarKey;
@@ -49,6 +49,13 @@ impl PySolution {
         for v in vars {
             self.remove_var(v)?;
         }
+        Ok(())
+    }
+
+    fn append(&self, other: PySolArg) -> PyResult<()> {
+        // Copy first: `other` can be `self`, and one lock cannot be read and written at once.
+        let other = other.s.read_arc().clone();
+        self.s.write_arc().append(&other)?;
         Ok(())
     }
 }

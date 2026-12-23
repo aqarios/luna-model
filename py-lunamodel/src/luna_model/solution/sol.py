@@ -449,6 +449,36 @@ class Solution:
         """
         self._s.remove_vars(variables)
 
+    def append(self, other: Solution) -> None:
+        """Append the samples of another solution to this solution.
+
+        This changes the solution in place and gives the same result as
+        ``Solution.from_many([self, other])``: equal samples become one sample,
+        and their counts add up. Evaluated fields that only one of the two
+        solutions has, e.g., the objective values, leave the solution. Use
+        ``Model.evaluate`` to compute them again.
+
+        Each call goes over all samples. To merge many solutions,
+        ``Solution.from_many`` is faster.
+
+        Parameters
+        ----------
+        other : Solution
+            The solution to append. It needs the same variables, variable types,
+            and sense. It does not change.
+
+        Examples
+        --------
+        >>> from luna_model import Model, Solution
+        >>> model = Model()
+        >>> x = model.add_variable("x")
+        >>> solution = Solution([{"x": 0}, {"x": 1}], env=model.environment)
+        >>> solution.append(Solution([{"x": 1}], env=model.environment))
+        >>> solution.counts.tolist()
+        [1, 2]
+        """
+        self._s.append(other)
+
     def __len__(self) -> int:
         """Get the number of samples in the solution.
 
@@ -933,6 +963,8 @@ class Solution:
         """Create a `Solution` from a sequence of solutions.
 
         If a Model is passed, the merged solution will be (re-)evaluated.
+        Without a Model, evaluated fields that not all solutions have, e.g., the
+        objective values, leave the merged solution.
 
         Parameters
         ----------

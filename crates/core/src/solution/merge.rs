@@ -1,5 +1,6 @@
 //! Merge helpers for combining solution tables.
 
+use indexmap::IndexMap;
 use lunamodel_error::{LunaModelError, LunaModelResult};
 
 use super::Solution;
@@ -9,7 +10,8 @@ impl Solution {
     /// Merges multiple solutions that share the same variable schema and sense.
     ///
     /// The merge is performed by appending the column-oriented storage for each
-    /// participating solution and then aggregating duplicate rows. If `model` is
+    /// participating solution and then aggregating duplicate rows. Evaluated
+    /// fields that not all solutions have leave the merged solution. If `model` is
     /// provided, the merged solution is re-evaluated afterwards so derived fields
     /// such as objective values and feasibility reflect the final merged state.
     /// `tol` is only used during that optional re-evaluation, where it controls
@@ -25,90 +27,8 @@ impl Solution {
 
         let mut merged = solutions[0].clone();
 
-        for solution in solutions.iter().skip(1) {
-            // Let's check if compatible.
-            if merged.sense != solution.sense {
-                return Err(LunaModelError::UnsupportedOperation(
-                    "solutions with different sense cannot be merged.".into(),
-                ));
-            }
-            let mut merged_names = merged.variable_names();
-            merged_names.sort();
-            let mut sol_names = solution.variable_names();
-            sol_names.sort();
-            if merged_names != sol_names {
-                return Err(LunaModelError::UnsupportedOperation(
-                    "solutions with different variables cannot be merged.".into(),
-                ));
-            }
-
-            for (var, col) in solution.samples.iter() {
-                if let Some(curr) = merged.samples.get_mut(var) {
-                    for val in col.as_assignments() {
-                        curr.push(val)?;
-                    }
-                } else {
-                    merged.samples[var] = col.clone();
-                }
-            }
-
-            for (constr, oks) in solution.constraints.iter() {
-                if let Some(curr) = merged.constraints.get_mut(constr) {
-                    for &val in oks {
-                        curr.push(val);
-                    }
-                } else {
-                    merged.constraints.insert(constr.clone(), oks.clone());
-                }
-            }
-
-            for (var, bounds) in solution.variable_bounds.iter() {
-                if let Some(curr) = merged.variable_bounds.get_mut(var) {
-                    for &val in bounds {
-                        curr.push(val);
-                    }
-                } else {
-                    merged.variable_bounds.insert(var.clone(), bounds.clone());
-                }
-            }
-
-            merged.counts.append(&mut solution.counts.clone());
-
-            match solution.raw_energies.as_ref() {
-                None => merged.raw_energies = None,
-                Some(e) => {
-                    if let Some(me) = merged.raw_energies.as_mut() {
-                        me.append(&mut e.clone());
-                    }
-                }
-            }
-
-            match solution.obj_values.as_ref() {
-                None => merged.obj_values = None,
-                Some(e) => {
-                    if let Some(me) = merged.obj_values.as_mut() {
-                        me.append(&mut e.clone());
-                    }
-                }
-            }
-
-            match solution.feasible.as_ref() {
-                None => merged.feasible = None,
-                Some(e) => {
-                    if let Some(me) = merged.feasible.as_mut() {
-                        me.append(&mut e.clone());
-                    }
-                }
-            }
-
-            match &solution.timing {
-                None => merged.timing = None,
-                Some(t) => {
-                    if let Some(mt) = merged.timing.as_mut() {
-                        mt.merge(t)
-                    }
-                }
-            }
+        for solution in &solutions[1..] {
+            merged.append_rows(solution)?;
         }
 
         merged.aggregate()?;
@@ -116,5 +36,94 @@ impl Solution {
             merged = m.evaluate_solution_with_tol(&merged, tol)?;
         }
         Ok(merged)
+    }
+    /// Appends the rows of `other` and combines duplicate rows.
+    ///
+    /// The result equals [`Solution::merge_many`] of `self` and `other` without
+    /// a model. Fields that only one of the two solutions has (raw energies,
+    /// objective values, feasibility, timing, and constraint and bound flags)
+    /// leave the solution, since the other rows have no value for them.
+    ///
+    /// # Errors
+    ///
+    /// [`LunaModelError::UnsupportedOperation`] if the senses or the variable
+    /// names differ, [`LunaModelError::Dtype`] if the type of a variable
+    /// differs, and every error of [`Solution::aggregate`]. Then `self` does
+    /// not change.
+    pub fn append(&mut self, other: &Solution) -> LunaModelResult<()> {
+        // Work on a copy, such that an error leaves `self` unchanged.
+        let mut merged = self.clone();
+        merged.append_rows(other)?;
+        merged.aggregate()?;
+        *self = merged;
+        Ok(())
+    }
+
+    /// Appends the rows of `other` without combining duplicates. An error can
+    /// leave `self` with a part of the rows.
+    fn append_rows(&mut self, other: &Solution) -> LunaModelResult<()> {
+        if self.sense != other.sense {
+            return Err(LunaModelError::UnsupportedOperation(
+                "solutions with different sense cannot be merged.".into(),
+            ));
+        }
+        if self.samples.len() != other.samples.len()
+            || !other.samples.keys().all(|v| self.samples.contains_key(v))
+        {
+            return Err(LunaModelError::UnsupportedOperation(
+                "solutions with different variables cannot be merged.".into(),
+            ));
+        }
+
+        for (var, col) in &other.samples {
+            self.samples[var].append(col)?;
+        }
+
+        let rows = (self.counts.len(), other.counts.len());
+        append_flags(&mut self.constraints, &other.constraints, rows);
+        append_flags(&mut self.variable_bounds, &other.variable_bounds, rows);
+
+        self.counts.extend_from_slice(&other.counts);
+        append_optional(&mut self.raw_energies, &other.raw_energies);
+        append_optional(&mut self.obj_values, &other.obj_values);
+        append_optional(&mut self.feasible, &other.feasible);
+
+        match &other.timing {
+            None => self.timing = None,
+            Some(t) => {
+                if let Some(timing) = self.timing.as_mut() {
+                    timing.merge(t)
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Appends `from` to `into`, or clears `into` if one of them has no values.
+fn append_optional<T: Copy>(into: &mut Option<Vec<T>>, from: &Option<Vec<T>>) {
+    match (into.as_mut(), from) {
+        (Some(into), Some(from)) => into.extend_from_slice(from),
+        _ => *into = None,
+    }
+}
+
+/// Appends the flags of each name that both maps have, and drops all others.
+///
+/// `rows` holds the row counts of both solutions. A solution without rows lacks
+/// no flags, so the flags of the other one stay.
+fn append_flags(
+    into: &mut IndexMap<String, Vec<bool>>,
+    from: &IndexMap<String, Vec<bool>>,
+    rows: (usize, usize),
+) {
+    match rows {
+        (_, 0) => {}
+        (0, _) => *into = from.clone(),
+        _ => into.retain(|name, flags| {
+            from.get(name)
+                .map(|new| flags.extend_from_slice(new))
+                .is_some()
+        }),
     }
 }
