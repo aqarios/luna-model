@@ -136,7 +136,7 @@ variables, solutions, all translators, and custom passes.
 | `luna_model`                | Models, variables, expressions, constraints, environments, and solutions.            |
 | `luna_model.translator`     | Translators for LP, MPS, QUBO, BQM, CQM, Qiskit, and solution formats.               |
 | `luna_model.transformation` | Pass manager, built-in passes and pipelines, and the base classes for custom passes. |
-| `luna_model.utils`          | Helpers for building expressions and models, such as `quicksum`.                     |
+| `luna_model.utils`          | Helpers for building expressions and models, such as `quicksum` and `quickprod`.     |
 | `luna_model.errors`         | All error types raised by LunaModel.                                                 |
 | `luna_model.capi`           | Paths to the bundled C API headers and protobuf schemas for native extensions.       |
 

@@ -59,5 +59,5 @@ pub use types::{
 pub use lunamodel_error::py::*;
 /// Python pass annotations.
 pub use lunamodel_python_macros::{pyanalysis, pycontrolflow, pytransformation};
-/// Python-facing quicksum helper.
-pub use utilities::quicksum;
+/// Python-facing quicksum and quickprod helpers, and the sum-of-products kernel.
+pub use utilities::{quickprod, quicksum, sum_of_products};

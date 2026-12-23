@@ -16,6 +16,8 @@ fn _lm(py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     m.add("_C_API_ABI_VERSION", lunamodel_capi_host::CAPI_ABI_VERSION)?;
 
     m.add_function(wrap_pyfunction!(quicksum, m)?)?;
+    m.add_function(wrap_pyfunction!(quickprod, m)?)?;
+    m.add_function(wrap_pyfunction!(sum_of_products, m)?)?;
     // Enums from lunamodel-core
     m.add_class::<PyValueSource>()?;
     // Enums from lunamodel-types

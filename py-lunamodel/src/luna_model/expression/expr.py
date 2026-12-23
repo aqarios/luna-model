@@ -622,6 +622,19 @@ class Expression:
         """
         return [cls._from_pyexpr(cloned) for cloned in PyExpression.deep_clone_many(exprs)]
 
+    def conjugate(self) -> Expression:
+        """Get the complex conjugate of this expression.
+
+        Expressions are real, so this returns a copy of the expression. NumPy calls
+        this method in ``np.vecdot`` and ``np.vecmat``.
+
+        Returns
+        -------
+        Expression
+            A new expression with the same terms.
+        """
+        return self + 0  # a copy, so that ``+=`` on the result does not change this expression
+
     def __add__(self, other: Expression | Variable | float) -> Expression:
         """Add another term to this expression.
 
