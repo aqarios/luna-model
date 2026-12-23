@@ -22,6 +22,8 @@ mod expression;
 mod model;
 pub mod ops;
 pub mod solution;
+#[cfg(feature = "parallel")]
+mod threads;
 mod timer;
 mod traits;
 mod utils;

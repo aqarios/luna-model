@@ -30,6 +30,8 @@ num-traits = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 rustc-hash = { workspace = true }
 smallvec = { workspace = true }
+rayon = { workspace = true, optional = true }
+fearless_simd = { workspace = true }
 
 [dependencies.pyo3]
 workspace = true
@@ -37,3 +39,4 @@ optional = true
 
 [features]
 py = ["pyo3"]
+parallel = ["dep:rayon"]

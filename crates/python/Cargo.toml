@@ -11,7 +11,7 @@ repository.workspace = true
 
 [dependencies]
 lunamodel-serializer = { workspace = true }
-lunamodel-core = { workspace = true, features = ["py"] }
+lunamodel-core = { workspace = true, features = ["py", "parallel"] }
 lunamodel-error = { workspace = true, features = ["py"] }
 lunamodel-types = { workspace = true, features = ["py"] }
 lunamodel-fmt = { workspace = true, features = ["py"] }

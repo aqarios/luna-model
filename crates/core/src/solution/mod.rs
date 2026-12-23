@@ -1,6 +1,7 @@
 //! Column-oriented solution tables and related view types.
 
 mod access;
+mod aggregate;
 mod col;
 mod convenience;
 mod creation;
