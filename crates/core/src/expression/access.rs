@@ -34,29 +34,32 @@ impl Expression {
     /// filters out inverted binary helper variables, which are treated as
     /// implementation details in most higher-level workflows.
     pub fn vars(&self) -> impl Iterator<Item = VarRef> {
-        unique(
-            self.linear
-                .iter()
-                .map(|(idx, _)| idx)
-                .chain(
-                    self.quadratic
-                        .iter()
-                        .flat_map(|q| q.iter_flat().flat_map(|(u, v, _)| once(u).chain(once(v)))),
-                )
-                .chain(
-                    self.higher_order
-                        .iter()
-                        .flat_map(|h| h.iter_contrib().flat_map(|(c, _)| c.into_iter())),
-                ),
-        )
-        .map(|id| VarRef::new(id, self.env.clone()))
-        .filter(|v| match v.vtype() {
-            // Inverted binaries are internal helpers and are not listed.
-            Ok(vtype) => vtype != Vtype::InvertedBinary,
-            // The variable was removed (e.g. by `Model::substitute`), so it has no
-            // type anymore. The expression still uses it, so it is listed.
-            Err(_) => true,
-        })
+        unique(self.var_indices())
+            .map(|id| VarRef::new(id, self.env.clone()))
+            .filter(|v| match v.vtype() {
+                // Inverted binaries are internal helpers and are not listed.
+                Ok(vtype) => vtype != Vtype::InvertedBinary,
+                // The variable was removed (e.g. by `Model::substitute`), so it has no
+                // type anymore. The expression still uses it, so it is listed.
+                Err(_) => true,
+            })
+    }
+
+    /// Iterates over the variable index of every term, with repeats.
+    pub(crate) fn var_indices(&self) -> impl Iterator<Item = VarIdx> {
+        self.linear
+            .iter()
+            .map(|(idx, _)| idx)
+            .chain(
+                self.quadratic
+                    .iter()
+                    .flat_map(|q| q.iter_flat().flat_map(|(u, v, _)| once(u).chain(once(v)))),
+            )
+            .chain(
+                self.higher_order
+                    .iter()
+                    .flat_map(|h| h.iter_contrib().flat_map(|(c, _)| c.into_iter())),
+            )
     }
 
     /// Fails if the expression uses a variable that no longer exists in its
@@ -96,22 +99,7 @@ impl Expression {
     /// The iterator rebuilds [`VarRef`] values from the raw term storage.
     /// In contrast to vars it does not filter out inverted binary helper variables.
     pub fn complete_vars(&self) -> impl Iterator<Item = VarRef> {
-        unique(
-            self.linear
-                .iter()
-                .map(|(idx, _)| idx)
-                .chain(
-                    self.quadratic
-                        .iter()
-                        .flat_map(|q| q.iter_flat().flat_map(|(u, v, _)| once(u).chain(once(v)))),
-                )
-                .chain(
-                    self.higher_order
-                        .iter()
-                        .flat_map(|h| h.iter_contrib().flat_map(|(c, _)| c.into_iter())),
-                ),
-        )
-        .map(|id| VarRef::new(id, self.env.clone()))
+        unique(self.var_indices()).map(|id| VarRef::new(id, self.env.clone()))
     }
 
     /// Iterates over all non-zero contributions as `(variables, bias)` pairs.

@@ -3,10 +3,10 @@ use indexmap::IndexMap;
 use lunamodel_error::{LunaModelError, LunaModelResult};
 use lunamodel_types::{Bound, Comparator, Vtype};
 use lunamodel_utils::{float_eq, float_ge, float_le, validate_tol};
-use std::collections::HashSet;
+use std::{collections::HashSet, iter::once};
 
 use super::Model;
-use crate::{Bounds, Solution, solution::Column};
+use crate::{Bounds, Expression, Solution, solution::Column};
 
 mod kernel;
 use kernel::{Rows, Src};
@@ -68,11 +68,19 @@ impl Model {
                 }
             }
         }
-        // If every variable of the environment has a column, so does every
-        // variable of the model, and the check below needs no walk over the terms.
-        let covers_env = missing.is_none() && col_of.iter().flatten().count() == env.len();
+        // Compare indices first: `check_alignment` builds a name per variable. Like
+        // `vars`, it does not ask for a column of an inverted binary.
+        let aligned = missing.is_none()
+            && (col_of.iter().flatten().count() == env.len()
+                || once(&self.objective)
+                    .chain(self.constraints.iter().map(|(_, c)| &c.lhs))
+                    .flat_map(Expression::var_indices)
+                    .all(|v| {
+                        col_of[v as usize].is_some()
+                            || env.get(v).is_ok_and(|v| v.vtype() == Vtype::InvertedBinary)
+                    }));
         drop(env);
-        if !covers_env {
+        if !aligned {
             check_alignment(
                 &self.vars().map(|v| v.name().unwrap()).collect::<Vec<_>>(),
                 &sol.variable_names(),
@@ -455,7 +463,7 @@ fn check_alignment(expr_vars: &[String], sample_vars: &[String]) -> LunaModelRes
 mod tests {
     use super::*;
     use crate::ops::SolutionLookup;
-    use crate::{Constraint, Expression, bounds::LazyBounds};
+    use crate::{Constraint, bounds::LazyBounds};
     use lunamodel_types::{Sense, VarIdx};
     use rand::{RngExt, SeedableRng, rngs::StdRng, seq::SliceRandom};
 
@@ -915,6 +923,40 @@ mod tests {
         check(
             &unused.evaluate_solution(&full).unwrap(),
             &reference(&unused, &full, None).unwrap(),
+        );
+    }
+
+    #[test]
+    fn missing_columns_match_old() {
+        // A solution needs no column for an inverted binary, but one for `x1`,
+        // which the model uses. The variable `unused` is in no term.
+        let mut rng = StdRng::seed_from_u64(7);
+        let sh = Shape {
+            vars: 12,
+            quad: 1.0,
+            ho: 8,
+            constraints: 3,
+            inverted: true,
+        };
+        let mut m = random_model(&mut rng, &sh);
+        m.add_var("unused", Vtype::Real, None).unwrap();
+        let mut sol = random_solution(&mut rng, &m, 40, 0.0);
+        for v in m.environment.vars() {
+            if v.vtype().unwrap() == Vtype::InvertedBinary {
+                sol.samples.shift_remove(&v.name().unwrap());
+            }
+        }
+        sol.samples.shift_remove("unused");
+        assert_eq!(sol.samples.len(), 12);
+        check(
+            &m.evaluate_solution(&sol).unwrap(),
+            &reference(&m, &sol, None).unwrap(),
+        );
+        sol.samples.shift_remove("x1");
+        let (new, old) = (m.evaluate_solution(&sol), reference(&m, &sol, None));
+        assert_eq!(
+            format!("{:?}", new.unwrap_err()),
+            format!("{:?}", old.unwrap_err())
         );
     }
 
