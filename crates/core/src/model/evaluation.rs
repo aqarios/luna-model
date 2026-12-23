@@ -19,6 +19,9 @@ impl Model {
     /// original column-oriented sample data and any raw solver energies.
     ///
     /// Solutions are aligned by variable name rather than environment index.
+    ///
+    /// For threads and errors, see
+    /// [`evaluate_solution_with_tol`](Self::evaluate_solution_with_tol).
     pub fn evaluate_solution(&self, sol: &Solution) -> LunaModelResult<Solution> {
         self.evaluate_solution_with_tol(sol, None)
     }
@@ -32,6 +35,20 @@ impl Model {
     ///
     /// The returned solution has updated objective values, constraint results,
     /// variable-bound results, and feasibility flags.
+    ///
+    /// With the `parallel` Cargo feature, solutions with at least 64 samples
+    /// and a work (terms of the objective and the constraints times samples)
+    /// of at least 1,000,000 use up to 4 threads, and all threads from a work
+    /// of 20,000,000 on, but no more than `LM_THREADS` allows (all threads if
+    /// it is unset or `0`). The result does not depend on the number of
+    /// threads.
+    ///
+    /// # Errors
+    ///
+    /// [`LunaModelError::Evaluation`] if the solution has no column for a
+    /// variable of the model, and [`LunaModelError::Computation`] if
+    /// `LM_THREADS` holds no non-negative integer. An error also results from
+    /// a column that is not in the environment and from an invalid `tol`.
     pub fn evaluate_solution_with_tol(
         &self,
         sol: &Solution,

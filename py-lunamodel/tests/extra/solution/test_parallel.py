@@ -5,7 +5,7 @@ import time
 import numpy as np
 import pytest
 
-from luna_model import Environment, Model, Solution
+from luna_model import Environment, Model, Solution, quicksum
 from luna_model.errors import ComputationError
 
 
@@ -44,6 +44,38 @@ def test_invalid_threads_env_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LM_THREADS", "many")
     with pytest.raises(ComputationError, match="LM_THREADS"):
         Solution([{"x": 0}, {"x": 1}, {"x": 0}], env=model.environment)
+
+
+def evaluation_input(n_rows: int) -> tuple[Model, Solution]:
+    """Return a model with 20 variables, all pairs and one constraint, and random rows for it."""
+    rng = np.random.default_rng(1)
+    model = Model()
+    x = [model.add_variable(f"x{i}") for i in range(20)]
+    bias = rng.uniform(-1, 1, size=(20, 20))
+    model.objective = quicksum(bias[i, j] * x[i] * x[j] for i in range(20) for j in range(i))
+    model.add_constraint(quicksum(x) <= 10)
+    rows = rng.integers(0, 2, size=(n_rows, 20)).astype(np.float64)
+    return model, Solution.from_arrays(rows, env=model.environment)
+
+
+def test_evaluate_threads_give_equal_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 210 terms times 10,000 rows: more work than the threshold for threads.
+    model, sol = evaluation_input(10_000)
+    results = []
+    for threads in ["1", "3"]:
+        monkeypatch.setenv("LM_THREADS", threads)
+        results.append(model.evaluate(sol))
+    one, three = results
+    assert len(one.samples) > 1_000_000 // 210
+    assert np.array_equal(one.obj_values, three.obj_values)
+    assert [r.feasible for r in one.results] == [r.feasible for r in three.results]
+
+
+def test_evaluate_invalid_threads_env_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, sol = evaluation_input(2)
+    monkeypatch.setenv("LM_THREADS", "many")
+    with pytest.raises(ComputationError, match="LM_THREADS"):
+        model.evaluate(sol)
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
