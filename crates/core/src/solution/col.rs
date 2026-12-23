@@ -117,6 +117,22 @@ impl Column {
         }
     }
 
+    /// Appends all values of a column of the same type.
+    pub(crate) fn append(&mut self, other: &Self) -> LunaModelResult<()> {
+        match (self, other) {
+            (Self::Binary(a), Self::Binary(b)) => a.0.extend_from_slice(&b.0),
+            (Self::Spin(a), Self::Spin(b)) => a.0.extend_from_slice(&b.0),
+            (Self::Integer(a), Self::Integer(b)) => a.0.extend_from_slice(&b.0),
+            (Self::Real(a), Self::Real(b)) => a.0.extend_from_slice(&b.0),
+            (_, other) if other.is_empty() => {}
+            (_, Self::Binary(_)) => return Err(LunaModelError::Dtype("binary".into())),
+            (_, Self::Spin(_)) => return Err(LunaModelError::Dtype("spin".into())),
+            (_, Self::Integer(_)) => return Err(LunaModelError::Dtype("integer".into())),
+            (_, Self::Real(_)) => return Err(LunaModelError::Dtype("real".into())),
+        }
+        Ok(())
+    }
+
     /// Attempts to append a numeric value, coercing it to the column's type.
     ///
     /// For discrete column types this uses `cast_near_integral` so callers can
