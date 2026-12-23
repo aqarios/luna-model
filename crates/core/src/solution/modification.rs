@@ -1,10 +1,8 @@
 //! Mutation operations for column-oriented solutions.
 
 use indexmap::IndexMap;
-use itertools::Itertools;
 use lunamodel_error::LunaModelResult;
 use lunamodel_types::{Bias, Vtype};
-use std::collections::HashMap;
 
 use crate::solution::{Assignment, Column};
 
@@ -142,55 +140,25 @@ impl Solution {
         vars.iter().map(|var| self.samples.shift_remove(var))
     }
 
-    /// Combines duplicate sample rows into a single row and sums their counts.
+    /// Combines duplicate sample rows into one row and sums their counts.
     ///
-    /// Duplicate detection is currently based on the stringified sample values in
-    /// column order. That keeps the implementation simple, but it also means the
-    /// exact behavior for floating-point heavy solutions depends on how those
-    /// values stringify.
+    /// Two rows are duplicates if every value has the same `Display` string.
+    /// For the `f64` values of a column, this is bit equality, with two
+    /// exceptions: all NaNs are one value, and `-0.0` differs from `0.0`. The
+    /// first row of each set of duplicates keeps its place and its evaluated
+    /// fields (objective value, feasibility, constraint and bound flags), and
+    /// gets the counts of its later copies, which leave the solution.
+    ///
+    /// # Errors
+    ///
+    /// [`LunaModelError::SampleIncorrectLength`] if the solution has duplicate
+    /// rows and a column, a constraint or bound flag vector, the raw energies,
+    /// the objective values or the feasibility do not have one entry per count.
+    /// Then the solution does not change. Without duplicates, the solution
+    /// does not change whatever the lengths are.
+    ///
+    /// [`LunaModelError::SampleIncorrectLength`]: lunamodel_error::LunaModelError::SampleIncorrectLength
     pub fn aggregate(&mut self) -> LunaModelResult<()> {
-        let mut dups: HashMap<String, usize> = HashMap::new();
-        let mut to_rm: IndexMap<usize, usize> = IndexMap::new();
-        let mut indices: Vec<usize> = Vec::new();
-
-        for sample in self.samples() {
-            // TODO(team): round f64 (v) up to predefined decimal place followed by stringify.
-            // Added this again, since Rust does not have a builtin to round this way. Will have to
-            // do some more research.
-            let samplekey = sample.iter().map(|v| v.to_string()).join(",");
-            if let Some(&first) = dups.get(&samplekey) {
-                to_rm.insert(sample.idx, first);
-                indices.push(sample.idx);
-            } else {
-                dups.insert(samplekey, sample.idx);
-            }
-        }
-
-        indices.sort();
-        for &rmi in indices.iter().rev() {
-            let base = *to_rm.get(&rmi).unwrap();
-            self.counts[base] += self.counts[rmi];
-            self.counts.remove(rmi);
-            for c in self.samples.values_mut() {
-                c.remove(rmi);
-            }
-            for c in self.constraints.values_mut() {
-                c.remove(rmi);
-            }
-            for c in self.variable_bounds.values_mut() {
-                c.remove(rmi);
-            }
-            if let Some(v) = self.raw_energies.as_mut() {
-                v.remove(rmi);
-            }
-            if let Some(v) = self.obj_values.as_mut() {
-                v.remove(rmi);
-            }
-            if let Some(v) = self.feasible.as_mut() {
-                v.remove(rmi);
-            }
-        }
-
-        Ok(())
+        super::aggregate::aggregate(self)
     }
 }
