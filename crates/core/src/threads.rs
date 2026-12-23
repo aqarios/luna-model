@@ -13,7 +13,7 @@ use lunamodel_error::{LunaModelError, LunaModelResult};
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, OnceLock, PoisonError},
 };
 
 /// Environment variable that sets the most threads that a call uses.
@@ -39,7 +39,9 @@ fn parse_threads(v: &str) -> LunaModelResult<usize> {
 }
 
 fn available() -> usize {
-    std::thread::available_parallelism().map_or(1, |n| n.get())
+    // On Linux, `available_parallelism` reads cgroup files, about 17 µs per call.
+    static AVAILABLE: OnceLock<usize> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
 /// Shared thread pool with `threads` threads. The first call for a thread
