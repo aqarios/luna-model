@@ -7,7 +7,7 @@ use lunamodel_error::LunaModelResult;
 use lunamodel_types::Bias;
 
 use crate::ops::traits::internal::PrvAddAssign;
-use crate::ops::utils::{VarMulRes, VarMulRes::*, reduce_vars_mul};
+use crate::ops::utils::{VarMulRes, VarMulRes::*};
 use crate::ops::{LmAddAssign, utils::check_envs};
 use crate::prelude::{HigherOrder, Linear, Quadratic};
 use crate::{adds, radds};
@@ -86,30 +86,6 @@ impl LmAddAssign<(&[VarRef], Bias)> for Expression {
                     self.higher_order = Some(h);
                 }
             }
-        }
-        Ok(())
-    }
-}
-
-impl Expression {
-    /// Adds `bias` times the product of `vars`, reduced the way `*` reduces it.
-    ///
-    /// Unlike adding `(vars, bias)`, this checks that each variable is alive and
-    /// belongs to this environment, and it applies the variable-type rules, such
-    /// as `x * x = x` for a binary `x`. It builds no intermediate expression.
-    pub fn add_product(&mut self, vars: &[VarRef], bias: Bias) -> LunaModelResult<()> {
-        for v in vars {
-            check_envs(self, v)?;
-        }
-        let ids = vars.iter().map(|v| v.id).collect_vec();
-        let reduced = if ids.len() < 2 {
-            Some(ids)
-        } else {
-            let env = self.env.read_arc();
-            reduce_vars_mul(&ids, |v| env[v].vtype, |v| env[v].inverted)
-        };
-        if let Some(ids) = reduced {
-            self.aa(vec![VarMulRes::from((ids, bias))]);
         }
         Ok(())
     }
@@ -293,27 +269,6 @@ mod tests {
         let mut e = Expression::empty(env);
         e.add_assign(&v).unwrap();
         e.add_assign(v).unwrap();
-    }
-
-    #[test]
-    fn add_product_reduces_like_mul() {
-        let mut env = ArcEnv::default();
-        let b: VarRef = env.insert("b", Vtype::Binary, None).unwrap();
-        let s: VarRef = env.insert("s", Vtype::Spin, None).unwrap();
-        let r: VarRef = env.insert("r", Vtype::Real, None).unwrap();
-        let nb = (!&b).unwrap();
-        for (u, v) in [
-            (&b, &b),
-            (&s, &s),
-            (&r, &r),
-            (&nb, &nb),
-            (&b, &nb),
-            (&b, &r),
-        ] {
-            let mut e = Expression::empty(env.clone());
-            e.add_product(&[u.clone(), v.clone()], 2.0).unwrap();
-            assert_eq!(e, ((u * v).unwrap() * 2.0).unwrap());
-        }
     }
 
     #[test]

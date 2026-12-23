@@ -90,6 +90,15 @@ impl PyExprContent {
         }
     }
 
+    /// Replace the wrapped expression, also for all other handles to it.
+    pub fn set(&mut self, value: Expression) -> LunaModelResult<()> {
+        match self {
+            Self::Expr(expr) => *expr.write_arc() = value,
+            Self::Model(model) => model.write_arc().set_objective(value, None)?,
+        }
+        Ok(())
+    }
+
     /// Mutate the wrapped expression in place by subtracting `other`.
     pub fn sub_assign<T>(&mut self, other: T) -> LunaModelResult<()>
     where

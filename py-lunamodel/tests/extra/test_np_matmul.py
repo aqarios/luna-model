@@ -55,6 +55,19 @@ def test_matrix_at_vector(model: Model):
     assert_same(got, [loop_sum(model.environment, (A[i, j] * x[j] for j in range(4))) for i in range(3)])
 
 
+@pytest.mark.parametrize("order", [np.arange(50)[::-1], np.random.default_rng(1).permutation(50)])
+def test_variables_in_any_order(model: Model, order: np.ndarray):
+    env = model.environment
+    x = model.add_variables("x", 50)
+    A = RNG.random((3, 50))
+    E = NDLmArray(np.array([x[i] * x[(i + 1) % 50] + x[i] for i in range(50)], dtype=object))
+    assert_same(A @ x[order], [loop_sum(env, (A[i, k] * x[order][k] for k in range(50))) for i in range(3)])
+    assert np.sum(x[order]).is_equal(loop_sum(env, x))
+    assert np.sum(E[order]).is_equal(loop_sum(env, E))
+    # Both operands hold the same expression objects.
+    assert (E[order] @ E[order]).is_equal(loop_sum(env, (e * e for e in E)))
+
+
 def test_vector_at_matrix(model: Model):
     x = model.add_variables("x", 4)
     B = RNG.random((4, 2))
