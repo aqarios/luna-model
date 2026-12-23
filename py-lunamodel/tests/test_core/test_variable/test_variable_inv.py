@@ -85,6 +85,15 @@ def test_inverse_binary_ho3():
     assert len(expr.higher_order_items()) == 0
 
 
+def test_inverse_binary_repeated_ho():
+    env = Environment()
+    a = Variable("a", vtype=Vtype.BINARY, env=env)
+    b = Variable("b", vtype=Vtype.BINARY, env=env)
+    assert (~b * ~b).is_equal(1 * ~b)
+    assert (~b * a * ~b).is_equal(~b * ~b * a)
+    assert (~b * a * ~b).is_equal(a * ~b)
+
+
 def test_inverse_int():
     env = Environment()
     b = Variable("b", vtype=Vtype.INTEGER, env=env)

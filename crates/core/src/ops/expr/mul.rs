@@ -386,4 +386,19 @@ mod tests {
         e.clone().mul_assign(&v).unwrap();
         e.clone().mul_assign(v).unwrap();
     }
+
+    #[test]
+    fn mul_repeated_inverted_binary_reduces() {
+        // (1 - b)^2 = 1 - b, so a repeated ~b reduces like a repeated binary.
+        let mut env = ArcEnv::default();
+        let a: VarRef = env.insert("a", Vtype::Binary, None).unwrap();
+        let b: VarRef = env.insert("b", Vtype::Binary, None).unwrap();
+        let nb = (!&b).unwrap();
+        let expected = (&nb * &a).unwrap();
+
+        let three = ((&nb * &a).unwrap() * &nb).unwrap();
+        assert_eq!(three, expected);
+        let four = (three * &nb).unwrap();
+        assert_eq!(four, expected);
+    }
 }

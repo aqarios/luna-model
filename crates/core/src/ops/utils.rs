@@ -300,7 +300,7 @@ where
     let mut reduced: Vec<VarIdx> = Vec::new();
     for (idx, (count, vt)) in ocs {
         match (count, vt) {
-            (_, Binary) => reduced.push(idx),
+            (_, Binary | InvertedBinary) => reduced.push(idx),
             (c, Spin) => {
                 if c % 2 == 1 {
                     reduced.push(idx)
