@@ -37,6 +37,18 @@ impl Model {
         sol: &Solution,
         tol: Option<f64>,
     ) -> LunaModelResult<Solution> {
+        self.evaluate(sol, tol, None)
+    }
+
+    /// `evaluate_solution_with_tol`. With `threads` set, the samples are split
+    /// as for that many threads on the current rayon pool, whatever their
+    /// number; without it, the work decides (see `threads_for`).
+    fn evaluate(
+        &self,
+        sol: &Solution,
+        tol: Option<f64>,
+        threads: Option<usize>,
+    ) -> LunaModelResult<Solution> {
         let s = sol.len();
 
         // One pass over the columns finds the variable of each column.
@@ -131,7 +143,28 @@ impl Model {
         };
         let mut obj_values = vec![0.0; s];
         let mut cres = vec![vec![false; s]; ctx.cons.len()];
-        eval_all(&ctx, &mut obj_values, &mut cres, &mut feasible);
+        #[cfg(feature = "parallel")]
+        {
+            let split = match threads {
+                Some(t) => Some((t, None)),
+                // Read on every call, so that an invalid value fails on small inputs too.
+                None => match threads_for(crate::threads::max_threads()?, s, terms) {
+                    1 => None,
+                    t => Some((t, Some(crate::threads::pool(t)?))),
+                },
+            };
+            match split {
+                Some((t, Some(pool))) => pool
+                    .install(|| split_ranges(&ctx, t, &mut obj_values, &mut cres, &mut feasible)),
+                Some((t, None)) => split_ranges(&ctx, t, &mut obj_values, &mut cres, &mut feasible),
+                None => eval_all(&ctx, &mut obj_values, &mut cres, &mut feasible),
+            }
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            let _ = threads;
+            eval_all(&ctx, &mut obj_values, &mut cres, &mut feasible);
+        }
         drop(ctx);
 
         // A NaN or an infinity can give another result in the row form, e.g.,
@@ -189,6 +222,39 @@ struct Ctx<'a> {
 fn eval_all(ctx: &Ctx, obj: &mut [f64], cres: &mut [Vec<bool>], feas: &mut [bool]) {
     let mut cres: Vec<&mut [bool]> = cres.iter_mut().map(|v| v.as_mut_slice()).collect();
     eval_range(ctx, 0, obj, &mut cres, feas);
+}
+
+/// Evaluates the samples in ranges on the current rayon pool: about 4
+/// ranges per thread with packing, else one, since the unpacked kernel
+/// gains from long column streams. Each range is a multiple of 16 samples
+/// and at least 32.
+#[cfg(feature = "parallel")]
+fn split_ranges(
+    ctx: &Ctx,
+    threads: usize,
+    obj: &mut [f64],
+    cres: &mut [Vec<bool>],
+    feas: &mut [bool],
+) {
+    use rayon::prelude::*;
+    let per_thread = if ctx.pack { 4 } else { 1 };
+    let per = obj
+        .len()
+        .div_ceil(per_thread * threads)
+        .next_multiple_of(16)
+        .max(32);
+    let mut ranges: Vec<Vec<&mut [bool]>> =
+        (0..obj.len().div_ceil(per)).map(|_| Vec::new()).collect();
+    for v in cres.iter_mut() {
+        for (k, piece) in v.chunks_mut(per).enumerate() {
+            ranges[k].push(piece);
+        }
+    }
+    obj.par_chunks_mut(per)
+        .zip(feas.par_chunks_mut(per))
+        .zip(ranges)
+        .enumerate()
+        .for_each(|(k, ((o, f), mut c))| eval_range(ctx, k * per, o, &mut c, f));
 }
 
 /// Evaluates the samples `s0..s0 + obj.len()` block by block. With packing,
@@ -333,6 +399,41 @@ fn ge(a: f64, b: f64, tol: f64) -> bool {
     let tol = tol + f64::EPSILON * a.abs().max(b.abs()).max(1.0);
     (a >= b) | (a.is_finite() & b.is_finite() & (b - a <= tol))
 }
+
+/// Threads for `s` samples of a model with `terms` terms in all, at most `max`.
+#[cfg(feature = "parallel")]
+fn threads_for(max: usize, s: usize, terms: usize) -> usize {
+    let work = s.saturating_mul(terms);
+    if s < PAR_MIN_SAMPLES || work < PAR_MIN_WORK {
+        1
+    } else if work < PAR_ALL_WORK {
+        max.min(PAR_FEW_THREADS)
+    } else {
+        max
+    }
+}
+
+/// Samples from which `evaluate_solution` uses threads. The smallest range has
+/// 32 samples, so fewer than 64 samples do not make two full ranges.
+#[cfg(feature = "parallel")]
+const PAR_MIN_SAMPLES: usize = 64;
+
+/// Work (terms times samples) from which `evaluate_solution` uses threads. On
+/// the Apple M5, 4 threads are faster than one on all 41 inputs from here on
+/// (1.54 times as fast in the median), but on only 6 of 10 inputs between
+/// 500,000 and 1,000,000, and on none of 13 inputs below.
+#[cfg(feature = "parallel")]
+const PAR_MIN_WORK: usize = 1_000_000;
+
+/// Work from which `evaluate_solution` uses all threads. On the Apple M5 with
+/// 10 threads, they take between 1% more and 30% less time than 4 threads from
+/// here on. Below, they are slower than 4 threads on 23 of 30 inputs.
+#[cfg(feature = "parallel")]
+const PAR_ALL_WORK: usize = 20_000_000;
+
+/// Most threads below [`PAR_ALL_WORK`].
+#[cfg(feature = "parallel")]
+const PAR_FEW_THREADS: usize = 4;
 
 /// Verifies that the solution contains every variable needed by the model.
 ///
@@ -685,6 +786,41 @@ mod tests {
                 &m.evaluate_solution(&sol).unwrap(),
                 &reference(&m, &sol, None).unwrap(),
             );
+        }
+    }
+
+    /// Bits of the objective values.
+    #[cfg(feature = "parallel")]
+    fn obj_bits(s: &Solution) -> Vec<u64> {
+        let obj = s.obj_values.as_ref().unwrap();
+        obj.iter().map(|x| x.to_bits()).collect()
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn same_bits_on_any_pool() {
+        let mut rng = StdRng::seed_from_u64(4);
+        for sh in shapes() {
+            let m = random_model(&mut rng, &sh);
+            for s in [33, 100, 1000, 1037] {
+                let sol = random_solution(&mut rng, &m, s, 0.001);
+                let serial = m.evaluate(&sol, None, None).unwrap();
+                check(&serial, &reference(&m, &sol, None).unwrap());
+                for threads in [1, 2, 3, 8] {
+                    let pool = crate::threads::pool(threads).unwrap();
+                    let got = pool
+                        .install(|| m.evaluate(&sol, None, Some(threads)))
+                        .unwrap();
+                    assert_eq!(
+                        obj_bits(&got),
+                        obj_bits(&serial),
+                        "{threads} threads, {s} samples"
+                    );
+                    assert_eq!(got.feasible, serial.feasible);
+                    assert_eq!(got.constraints, serial.constraints);
+                    assert_eq!(got.variable_bounds, serial.variable_bounds);
+                }
+            }
         }
     }
 
