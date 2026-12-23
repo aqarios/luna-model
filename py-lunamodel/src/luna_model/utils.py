@@ -14,6 +14,7 @@
 
 from collections.abc import Iterable
 
+from luna_model._lm import quickprod as qp
 from luna_model._lm import quicksum as q
 from luna_model.expression.expr import Expression
 from luna_model.variable.var import Variable
@@ -63,3 +64,35 @@ def quicksum(iterable: Iterable, start: Expression | Variable | None = None) -> 
     for large numbers of terms.
     """
     return Expression._from_pyexpr(q(iterable, start))
+
+
+def quickprod(iterable: Iterable, start: Expression | None = None) -> Expression:
+    """Efficiently multiply an iterable of expressions, variables, and floats.
+
+    This function multiplies all factors into one expression in place, which is
+    more efficient than using repeated multiplication.
+
+    Parameters
+    ----------
+    iterable : Iterable
+        An iterable containing Expression, Variable, and/or float objects.
+    start : Expression, optional
+        Optional starting value for the product.
+
+    Returns
+    -------
+    Expression
+        An expression representing the product. Without ``start``, the product of
+        no factors is the constant 1.
+
+    Examples
+    --------
+    >>> from luna_model import Environment, Variable, Vtype
+    >>> from luna_model.utils import quickprod
+    >>> with Environment():
+    ...     vars = [Variable(f"x{i}", vtype=Vtype.REAL) for i in range(3)]
+    ...     expr = quickprod([2.0, *vars])
+    >>> print(expr)
+    2 x0 x1 x2
+    """
+    return Expression._from_pyexpr(qp(iterable, start))

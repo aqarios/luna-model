@@ -237,6 +237,19 @@ class Variable:
         """
         return self._from_pyvar(self._v.inv())
 
+    def conjugate(self) -> Variable:
+        """Get the complex conjugate of this variable.
+
+        Variables are real, so this returns the variable itself. NumPy calls this
+        method in ``np.vecdot`` and ``np.vecmat``.
+
+        Returns
+        -------
+        Variable
+            This variable.
+        """
+        return self
+
     def __add__(self, other: Expression | Variable | float) -> Expression:
         """Add this variable to another term.
 

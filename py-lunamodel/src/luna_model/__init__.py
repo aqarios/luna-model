@@ -70,7 +70,7 @@ from luna_model.timer import (
 )
 from luna_model.transformation import ModelPart, PassContext
 from luna_model.ttarget import TranslationTarget
-from luna_model.utils import quicksum
+from luna_model.utils import quickprod, quicksum
 from luna_model.variable import (
     Bounds,
     Unbounded,
@@ -117,6 +117,7 @@ __all__ = [
     "Vtype",
     "__version__",
     "errors",
+    "quickprod",
     "quicksum",
     "register",
     "transformation",
