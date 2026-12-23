@@ -1,7 +1,7 @@
 //! Expression evaluation entry points for the C ABI.
 //!
 //! Thin wrappers over `core`'s `Expression::evaluate_sample` /
-//! `evaluate_sampleset`; no evaluation logic lives here.
+//! `evaluate_solution`; no evaluation logic lives here.
 
 use std::ffi::c_char;
 
@@ -51,9 +51,7 @@ pub unsafe extern "C" fn lm_expr_evaluate(
     guard(|| {
         let expr = unsafe { expression_from_c(expr, "expr") }?.read();
         let sol = unsafe { shared_from_c(sol, "sol") }?.read();
-        let values = expr
-            .evaluate_sampleset(sol.samples())
-            .map_err(CapiError::from)?;
+        let values = expr.evaluate_solution(&sol).map_err(CapiError::from)?;
         let out = unsafe { out_from_c(out) }?;
         *out = f64_buffer_from_vec(values);
         Ok(())

@@ -4,7 +4,7 @@ mod access;
 mod creation;
 mod deepclone;
 mod equality;
-mod evaluation;
+pub(crate) mod evaluation;
 mod modification;
 pub use modification::ObjectiveMut;
 mod specs;

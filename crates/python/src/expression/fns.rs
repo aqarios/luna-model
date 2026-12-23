@@ -74,7 +74,7 @@ impl PyExpression {
     }
 
     fn evaluate<'py>(&self, py: Python<'py>, sol: PySolArg) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let values = self.read_with(|e| e.evaluate_sampleset(sol.s.read_arc().samples()))?;
+        let values = self.read_with(|e| e.evaluate_solution(&sol.s.read_arc()))?;
         Ok(values.to_pyarray(py))
     }
 
