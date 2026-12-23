@@ -35,9 +35,31 @@ pub(super) fn aggregate(sol: &mut Solution) -> LunaModelResult<()> {
             _ => Err(e),
         };
     }
+    // Read on every call, so that an invalid value fails on small inputs too.
+    #[cfg(feature = "parallel")]
+    let threads = crate::threads::max_threads()?.min(PAR_MAX_THREADS);
+    #[cfg(feature = "parallel")]
+    if threads > 1 && sol.counts.len().saturating_mul(sol.samples.len()) >= PAR_MIN_VALUES {
+        crate::threads::pool(threads)?.install(|| sharded(sol, threads));
+        return Ok(());
+    }
     serial(sol);
     Ok(())
 }
+
+/// Values (rows times columns) from which `aggregate` uses threads. On the
+/// Apple M5, 4 threads are faster than one on 22 of 24 inputs from here on
+/// (1.61 times as fast in the median), but on only 4 of 11 inputs between
+/// 100,000 and 200,000 values.
+#[cfg(feature = "parallel")]
+const PAR_MIN_VALUES: usize = 200_000;
+
+/// Most threads that `aggregate` uses.
+// shortcut: 4 is the best count on the Apple M5 (4 performance cores) for all
+// inputs up to 3,000,000 values, and more threads gain at most 15% above that.
+// Measure on machines without efficiency cores before raising it.
+#[cfg(feature = "parallel")]
+const PAR_MAX_THREADS: usize = 4;
 
 fn check_lengths(sol: &Solution) -> LunaModelResult<()> {
     let n = sol.counts.len();
@@ -100,6 +122,247 @@ fn serial(sol: &mut Solution) {
     }
     let words = keys.words;
     compact(sol, &kept, exact.then_some(&words[..]));
+}
+
+/// Shards of the parallel path: the top bits of the hash of a row pick its shard.
+#[cfg(feature = "parallel")]
+const SHARDS: usize = 16;
+
+/// A row in the order of its shard: its index and the low half of its hash.
+/// Rows that share the low half but differ form a chain, as on a full hash
+/// collision.
+#[cfg(feature = "parallel")]
+type Row = (u32, u32);
+
+/// The distinct rows of one shard, block by block.
+#[cfg(feature = "parallel")]
+struct Shard {
+    /// Row index of each distinct row, in row order.
+    kept: Vec<u32>,
+    /// The summed counts of each distinct row.
+    sums: Vec<usize>,
+    /// Where the distinct rows of each block start in `kept`, and the end.
+    bounds: Vec<usize>,
+}
+
+/// Removes the duplicate rows on the current rayon pool, with up to `blocks`
+/// blocks of consecutive rows:
+///
+/// 1. In parallel over the blocks, each block packs its rows, hashes them and
+///    sorts its row indices by shard.
+/// 2. In parallel over the shards, each shard groups its rows block by block,
+///    so in row order, with its own map. All copies of a row have one hash
+///    and so one shard. Consequently, each shard finds the first occurrences
+///    and their summed counts exactly, and no merge is needed.
+/// 3. In parallel over the blocks, each block collects its kept rows from the
+///    shards, writes their counts and rebuilds their binary and spin columns
+///    from the words, straight to their final place. Then the other vectors
+///    are copied in place, in parallel over the vectors.
+///
+/// No thread writes memory that another thread reads or writes in the same
+/// step. If a binary or spin column holds another value, this runs `serial`.
+#[cfg(feature = "parallel")]
+fn sharded(sol: &mut Solution, blocks: usize) {
+    use rayon::prelude::*;
+    let n = sol.counts.len();
+    if n == 0 {
+        return;
+    }
+    let len = n.div_ceil(blocks.max(1));
+    let nb = n.div_ceil(len);
+    // Block b holds rows rb[b]..rb[b + 1].
+    let rb: Vec<usize> = (0..=nb).map(|b| (b * len).min(n)).collect();
+    // Per block: its rows sorted by shard. Shard j of block b starts at
+    // starts[b * (SHARDS + 1) + j] within the block.
+    let mut sorted: Vec<Row> = vec![(0, 0); n];
+    let mut starts = vec![0u32; nb * (SHARDS + 1)];
+    let (raws, bits) = split_cols(&sol.samples);
+    let groups: Vec<&[Bit]> = bits.chunks(64).collect();
+    let mut words: Vec<Vec<u64>> = groups.iter().map(|_| vec![0u64; n]).collect();
+    let parts = split_rows(words.iter_mut().map(|w| &mut w[..]), &rb);
+    let out = sorted
+        .par_chunks_mut(len)
+        .zip(starts.par_chunks_mut(SHARDS + 1));
+    let bad = parts
+        .into_par_iter()
+        .zip(out)
+        .enumerate()
+        .map(|(b, (mut ws, (out, st)))| {
+            let r = rb[b]..rb[b + 1];
+            let mut bad = 0;
+            for (g, w) in groups.iter().zip(&mut ws) {
+                let cols: Vec<Bit> = g.iter().map(|&(c, z)| (&c[r.start..], z)).collect();
+                bad |= pack_into(w, &cols);
+            }
+            let mut h = vec![SEED; r.len()];
+            for c in &raws {
+                hash_col(&mut h, c[r.clone()].iter().map(|&v| canon(v)));
+            }
+            for w in &ws {
+                hash_col(&mut h, w.iter().copied());
+            }
+            scatter(&h, r.start, out, st);
+            bad
+        })
+        .reduce(|| 0, |a, b| a | b);
+    if bad != 0 {
+        // shortcut: a column with other values (e.g., -0.0 or 0.5 in a binary
+        // column) costs a second, serial run. Pack in a separate step if it is common.
+        return serial(sol);
+    }
+    let keys = Keys { raws, words };
+    let counts = &sol.counts;
+    let (sorted, starts, rb) = (&sorted, &starts, &rb);
+    // Rows of shard j, block by block.
+    let rows = |j: usize| {
+        (0..nb).map(move |b| {
+            let st = &starts[b * (SHARDS + 1)..];
+            &sorted[rb[b] + st[j] as usize..rb[b] + st[j + 1] as usize]
+        })
+    };
+    let shards: Vec<Shard> = (0..SHARDS)
+        .into_par_iter()
+        .map(|j| {
+            let mut g = Groups::default();
+            g.head.reserve(rows(j).map(<[Row]>::len).sum());
+            let (mut sums, mut bounds) = (Vec::new(), Vec::with_capacity(nb + 1));
+            for block in rows(j) {
+                bounds.push(g.kept.len());
+                for &(r, h) in block {
+                    let r = r as usize;
+                    // The map takes the tag of an entry from the top bits of its hash.
+                    let h = (u64::from(h) << 32) | u64::from(h);
+                    match g.find(h, r, |p| keys.eq(p, r)) {
+                        Some(k) => sums[k] += counts[r],
+                        None => sums.push(counts[r]),
+                    }
+                }
+            }
+            bounds.push(g.kept.len());
+            Shard {
+                kept: g.kept,
+                sums,
+                bounds,
+            }
+        })
+        .collect();
+    let words = keys.words;
+    // The kept rows before each block, and their total.
+    let mut prefix = vec![0; nb + 1];
+    for b in 0..nb {
+        let kept: usize = shards
+            .iter()
+            .map(|sh| sh.bounds[b + 1] - sh.bounds[b])
+            .sum();
+        prefix[b + 1] = prefix[b] + kept;
+    }
+    let total = prefix[nb];
+    if total == n {
+        return;
+    }
+    // The kept rows of block b in row order, and their counts.
+    let block = |b: usize| -> (Vec<u32>, Vec<usize>) {
+        let r0 = rb[b];
+        let l = rb[b + 1] - r0;
+        let (mut mark, mut cnt) = (vec![0u8; l], vec![0usize; l]);
+        for sh in &shards {
+            for i in sh.bounds[b]..sh.bounds[b + 1] {
+                let r = sh.kept[i] as usize - r0;
+                mark[r] = 1;
+                cnt[r] = sh.sums[i];
+            }
+        }
+        let (mut kb, mut o) = (vec![0u32; l + 1], 0);
+        for (i, &m) in mark.iter().enumerate() {
+            // No branch: the next row overwrites this one unless it is kept.
+            kb[o] = (r0 + i) as u32;
+            o += m as usize;
+        }
+        kb.truncate(o);
+        let cb = kb.iter().map(|&r| cnt[r as usize - r0]).collect();
+        (kb, cb)
+    };
+    let Vectors {
+        counts,
+        mut bits,
+        zeros,
+        mut floats,
+        mut flags,
+    } = Vectors::of(sol, true);
+    let pc = split_rows(std::iter::once(&mut counts[..]), &prefix);
+    let pv = split_rows(bits.iter_mut().map(|v| &mut v[..]), &prefix);
+    // No block reads `counts` or a binary or spin column here, so each block
+    // writes its kept rows straight to their final place.
+    let kept: Vec<Vec<u32>> = pv
+        .into_par_iter()
+        .zip(pc)
+        .enumerate()
+        .map(|(b, (mut pv, mut pc))| {
+            let (kb, cb) = block(b);
+            pc[0].copy_from_slice(&cb);
+            unpack(&mut pv, &words, &zeros, &kb);
+            kb
+        })
+        .collect();
+    counts.truncate(total);
+    for v in bits {
+        v.truncate(total);
+    }
+    let kept = kept.concat();
+    if floats.len() + flags.len() > 1 {
+        rayon::join(
+            || floats.par_iter_mut().for_each(|v| keep_rows(v, &kept)),
+            || flags.par_iter_mut().for_each(|v| keep_rows(v, &kept)),
+        );
+    } else {
+        // A parallel region costs more than one vector.
+        floats.into_iter().for_each(|v| keep_rows(v, &kept));
+        flags.into_iter().for_each(|v| keep_rows(v, &kept));
+    }
+}
+
+/// The shard of a row hash: its top bits, scaled to `0..SHARDS`.
+#[cfg(feature = "parallel")]
+#[inline]
+fn shard(h: u64) -> usize {
+    ((u128::from(h) * SHARDS as u128) >> 64) as usize
+}
+
+/// Counting sort of rows `r0..r0 + h.len()` (hashes `h`) by shard: `out`
+/// gets the rows of shard 0, then those of shard 1, and so on, each in row
+/// order. `starts` (zero on entry) gets where each shard starts, and the end.
+#[cfg(feature = "parallel")]
+fn scatter(h: &[u64], r0: usize, out: &mut [Row], starts: &mut [u32]) {
+    for &x in h {
+        starts[shard(x) + 1] += 1;
+    }
+    for j in 0..SHARDS {
+        starts[j + 1] += starts[j];
+    }
+    let mut pos = starts[..SHARDS].to_vec();
+    for (i, &x) in h.iter().enumerate() {
+        let p = &mut pos[shard(x)];
+        out[*p as usize] = ((r0 + i) as u32, x as u32);
+        *p += 1;
+    }
+}
+
+/// Splits each vector at the offsets `bounds` (from 0 on): per block, its
+/// part of every vector.
+#[cfg(feature = "parallel")]
+fn split_rows<'a, T: 'a>(
+    vs: impl Iterator<Item = &'a mut [T]>,
+    bounds: &[usize],
+) -> Vec<Vec<&'a mut [T]>> {
+    let mut parts: Vec<Vec<&mut [T]>> = (1..bounds.len()).map(|_| Vec::new()).collect();
+    for mut v in vs {
+        for (p, w) in parts.iter_mut().zip(bounds.windows(2)) {
+            let (head, tail) = std::mem::take(&mut v).split_at_mut(w[1] - w[0]);
+            p.push(head);
+            v = tail;
+        }
+    }
+    parts
 }
 
 /// The key of every row: the raw columns, and the words of 64 packed binary
@@ -499,6 +762,15 @@ mod tests {
         let mut got = s.clone();
         serial(&mut got);
         paths.push(("serial".to_string(), got));
+        // The parallel path with pools of 1, 2, 3 and 8 threads, one block per
+        // thread, and 3 blocks on 8 threads.
+        #[cfg(feature = "parallel")]
+        for (threads, blocks) in [(1, 1), (2, 2), (3, 3), (8, 8), (8, 3)] {
+            let mut got = s.clone();
+            let pool = crate::threads::pool(threads).unwrap();
+            pool.install(|| sharded(&mut got, blocks));
+            paths.push((format!("sharded, {threads} threads, {blocks} blocks"), got));
+        }
         for (name, got) in paths {
             if let Err(e) = same(&want, &got) {
                 panic!("{name}: {e}\ninput {s:?}\nwant {want:?}\ngot {got:?}");
@@ -624,6 +896,21 @@ mod tests {
             .enumerate()
             .map(|(k, v)| (v.to_string(), f(k)))
             .collect();
+        check(&s);
+    }
+
+    /// Binary columns and one other vector: the parallel path copies it
+    /// without a parallel region.
+    #[test]
+    fn one_other_vector() {
+        let mut s = sol(
+            vec![("b", Column::binary(vec![1.0, 0.0, 1.0, 1.0, 0.0]))],
+            vec![1, 2, 3, 4, 5],
+        );
+        s.feasible = Some(vec![true, false, false, true, true]);
+        check(&s);
+        s.feasible = None;
+        s.raw_energies = Some(vec![1.0, 2.0, 3.0, 4.0, 5.0]);
         check(&s);
     }
 

@@ -17,7 +17,7 @@ crate-type = ["rlib"]
 lunamodel-serializer = { workspace = true }
 lunamodel-transpiler = { workspace = true }
 lunamodel-types = { workspace = true }
-lunamodel-core = { workspace = true }
+lunamodel-core = { workspace = true, features = ["parallel"] }
 lunamodel-error = { workspace = true }
 
 lunamodel-capi = { workspace = true }

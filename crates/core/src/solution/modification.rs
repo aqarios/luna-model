@@ -149,15 +149,22 @@ impl Solution {
     /// fields (objective value, feasibility, constraint and bound flags), and
     /// gets the counts of its later copies, which leave the solution.
     ///
+    /// With the `parallel` Cargo feature, inputs of at least 200,000 values
+    /// (rows times columns) use up to 4 threads, but no more than
+    /// `LM_THREADS` allows (all threads if it is unset or `0`). The result does
+    /// not depend on the number of threads.
+    ///
     /// # Errors
     ///
     /// [`LunaModelError::SampleIncorrectLength`] if the solution has duplicate
     /// rows and a column, a constraint or bound flag vector, the raw energies,
     /// the objective values or the feasibility do not have one entry per count.
     /// Then the solution does not change. Without duplicates, the solution
-    /// does not change whatever the lengths are.
+    /// does not change whatever the lengths are. [`LunaModelError::Computation`]
+    /// if `LM_THREADS` holds no non-negative integer.
     ///
     /// [`LunaModelError::SampleIncorrectLength`]: lunamodel_error::LunaModelError::SampleIncorrectLength
+    /// [`LunaModelError::Computation`]: lunamodel_error::LunaModelError::Computation
     pub fn aggregate(&mut self) -> LunaModelResult<()> {
         super::aggregate::aggregate(self)
     }
