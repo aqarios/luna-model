@@ -318,9 +318,9 @@ where
 
 pub struct Lookup {
     pub lu: Vec<Bias>,
-    vids: Vec<u32>,
-    vnames: Vec<String>,
-    inverted: Vec<bool>,
+    pub(crate) vids: Vec<u32>,
+    pub(crate) vnames: Vec<String>,
+    pub(crate) inverted: Vec<bool>,
 }
 
 impl Lookup {

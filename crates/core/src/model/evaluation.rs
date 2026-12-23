@@ -168,28 +168,14 @@ impl Model {
         };
         let mut obj_values = vec![0.0; s];
         let mut cres = vec![vec![false; s]; ctx.cons.len()];
-        #[cfg(feature = "parallel")]
-        {
-            let split = match threads {
-                Some(t) => Some((t, None)),
-                // Read on every call, so that an invalid value fails on small inputs too.
-                None => match threads_for(crate::threads::max_threads()?, s, terms) {
-                    1 => None,
-                    t => Some((t, Some(crate::threads::pool(t)?))),
-                },
-            };
-            match split {
-                Some((t, Some(pool))) => pool
-                    .install(|| split_ranges(&ctx, t, &mut obj_values, &mut cres, &mut feasible)),
-                Some((t, None)) => split_ranges(&ctx, t, &mut obj_values, &mut cres, &mut feasible),
-                None => eval_all(&ctx, &mut obj_values, &mut cres, &mut feasible),
-            }
-        }
-        #[cfg(not(feature = "parallel"))]
-        {
-            let _ = threads;
-            eval_all(&ctx, &mut obj_values, &mut cres, &mut feasible);
-        }
+        eval_ctx(
+            &ctx,
+            terms,
+            threads,
+            &mut obj_values,
+            &mut cres,
+            &mut feasible,
+        )?;
         drop(ctx);
 
         // A NaN or an infinity can give another result in the row form, e.g.,
@@ -241,6 +227,63 @@ struct Ctx<'a> {
     /// Copy each block of samples into one buffer, see [`PACK_MIN_TERMS`].
     pack: bool,
     level: Level,
+}
+
+/// The values of `e` for `s` samples, with the kernel and the thread rules of
+/// [`Model::evaluate_solution`]. `cols` holds the column of each variable by
+/// index, with at least `s` values.
+pub(crate) fn evaluate_expression(
+    e: &Expression,
+    cols: &[&[f64]],
+    s: usize,
+) -> LunaModelResult<Vec<f64>> {
+    let obj = Rows::new(e);
+    let terms = obj.n_terms();
+    let ctx = Ctx {
+        cols,
+        obj,
+        cons: Vec::new(),
+        tol: 0.0,
+        pack: terms >= PACK_MIN_TERMS * cols.len(),
+        level: Level::new(),
+    };
+    let mut res = vec![0.0; s];
+    eval_ctx(&ctx, terms, None, &mut res, &mut [], &mut vec![true; s])?;
+    Ok(res)
+}
+
+/// Evaluates all samples, on several threads if the work is large enough. For
+/// `threads`, see `Model::evaluate`.
+fn eval_ctx(
+    ctx: &Ctx,
+    terms: usize,
+    threads: Option<usize>,
+    obj: &mut [f64],
+    cres: &mut [Vec<bool>],
+    feas: &mut [bool],
+) -> LunaModelResult<()> {
+    #[cfg(feature = "parallel")]
+    {
+        let split = match threads {
+            Some(t) => Some((t, None)),
+            // Read on every call, so that an invalid value fails on small inputs too.
+            None => match threads_for(crate::threads::max_threads()?, obj.len(), terms) {
+                1 => None,
+                t => Some((t, Some(crate::threads::pool(t)?))),
+            },
+        };
+        match split {
+            Some((t, Some(pool))) => pool.install(|| split_ranges(ctx, t, obj, cres, feas)),
+            Some((t, None)) => split_ranges(ctx, t, obj, cres, feas),
+            None => eval_all(ctx, obj, cres, feas),
+        }
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        let _ = (terms, threads);
+        eval_all(ctx, obj, cres, feas);
+    }
+    Ok(())
 }
 
 /// Evaluates all samples on the current thread.
@@ -371,7 +414,7 @@ fn compare(cmp: Comparator, lhs: f64, rhs: f64, tol: f64) -> bool {
 }
 
 /// The values of a column.
-fn values(c: &Column) -> &[f64] {
+pub(crate) fn values(c: &Column) -> &[f64] {
     match c {
         Column::Binary(x) => &x.0,
         Column::Spin(x) => &x.0,
