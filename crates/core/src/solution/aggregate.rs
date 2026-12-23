@@ -51,13 +51,18 @@ pub(super) fn aggregate(sol: &mut Solution) -> LunaModelResult<()> {
 /// Apple M5, 4 threads are faster than one on 22 of 24 inputs from here on
 /// (1.61 times as fast in the median), but on only 4 of 11 inputs between
 /// 100,000 and 200,000 values.
+// shortcut: a compromise for an AMD Threadripper 9960X, where threads win from
+// about 100,000 values if the pool is awake, but only from about 500,000 after
+// 50 ms idle. Measure again if most callers aggregate in only one of these ways.
 #[cfg(feature = "parallel")]
 const PAR_MIN_VALUES: usize = 200_000;
 
 /// Most threads that `aggregate` uses.
 // shortcut: 4 is the best count on the Apple M5 (4 performance cores) for all
 // inputs up to 3,000,000 values, and more threads gain at most 15% above that.
-// Measure on machines without efficiency cores before raising it.
+// On an AMD Threadripper 9960X (24 cores), 6 threads take 9% to 19% less time
+// above 1,000,000 values, but on the M5 they take 28% to 54% more below
+// 3,000,000. Measure a cap per core count if large solutions matter most.
 #[cfg(feature = "parallel")]
 const PAR_MAX_THREADS: usize = 4;
 
