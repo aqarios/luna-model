@@ -68,16 +68,17 @@ impl Model {
     ) -> LunaModelResult<Solution> {
         let s = sol.len();
 
-        // One pass over the columns finds the variable of each column.
+        // One pass over the columns finds the variable of each column. `true` marks a
+        // variable that reads `1 - x` of its column.
         let env = self.environment.read_arc();
-        let mut col_of: Vec<Option<usize>> = vec![None; env.next_idx() as usize];
-        let mut vars = Vec::with_capacity(sol.samples.len());
+        let mut col_of: Vec<Option<(usize, bool)>> = vec![None; env.next_idx() as usize];
+        let mut bounds = Vec::with_capacity(sol.samples.len());
         let mut missing = None;
         for (pos, name) in sol.samples.keys().enumerate() {
             match env.lookup(name).and_then(|vid| Ok((vid, env.get(vid)?))) {
                 Ok((vid, var)) => {
-                    col_of[vid as usize] = Some(pos);
-                    vars.push((var.vtype() == Vtype::InvertedBinary, *var.bounds()));
+                    col_of[vid as usize] = Some((pos, var.vtype() == Vtype::InvertedBinary));
+                    bounds.push(*var.bounds());
                 }
                 Err(e) => {
                     missing = Some((pos, e));
@@ -85,23 +86,24 @@ impl Model {
                 }
             }
         }
-        // Compare indices first: `check_alignment` builds a name per variable. Like
-        // `vars`, it does not ask for a column of an inverted binary.
+        // An inverted binary without a column reads the column of its binary.
+        for (&vid, var) in &env.variables {
+            if let (Vtype::InvertedBinary, None, Some(x)) =
+                (var.vtype(), col_of[vid as usize], var.inverted)
+            {
+                col_of[vid as usize] = col_of[x as usize].map(|(pos, _)| (pos, true));
+            }
+        }
+        // Compare indices first: `check_alignment` builds a name per variable.
         let aligned = missing.is_none()
             && (col_of.iter().flatten().count() == env.len()
                 || once(&self.objective)
                     .chain(self.constraints.iter().map(|(_, c)| &c.lhs))
                     .flat_map(Expression::var_indices)
-                    .all(|v| {
-                        col_of[v as usize].is_some()
-                            || env.get(v).is_ok_and(|v| v.vtype() == Vtype::InvertedBinary)
-                    }));
+                    .all(|v| col_of[v as usize].is_some()));
         drop(env);
         if !aligned {
-            check_alignment(
-                &self.vars().map(|v| v.name().unwrap()).collect::<Vec<_>>(),
-                &sol.variable_names(),
-            )?;
+            check_alignment(&self.required_columns(sol), &sol.variable_names())?;
         }
         // The first error in column order: a column without a variable, or an
         // invalid tolerance once a value is checked.
@@ -125,8 +127,8 @@ impl Model {
         let variable_bounds: IndexMap<String, Vec<bool>> = sol
             .samples
             .iter()
-            .zip(&vars)
-            .map(|((name, col), (_, b))| {
+            .zip(&bounds)
+            .map(|((name, col), b)| {
                 let ok = check_bounds(&values(col)[..s], b, tol, &mut feasible, &mut nonfinite);
                 (name.clone(), ok)
             })
@@ -135,19 +137,21 @@ impl Model {
         // The columns by variable index, as `SolutionLookup` reads them:
         // `1 - x` for an inverted binary, and zeros for a variable without a column.
         let zeros = vec![0.0; s];
-        let flipped: Vec<Option<Vec<f64>>> = sol
-            .samples
-            .values()
-            .zip(&vars)
-            .map(|(c, (inv, _))| inv.then(|| values(c)[..s].iter().map(|v| 1.0 - v).collect()))
+        let column = |pos: usize| &values(&sol.samples[pos])[..s];
+        let flipped: Vec<Option<Vec<f64>>> = col_of
+            .iter()
+            .map(|c| match *c {
+                Some((pos, true)) => Some(column(pos).iter().map(|v| 1.0 - v).collect()),
+                _ => None,
+            })
             .collect();
         let cols: Vec<&[f64]> = col_of
             .iter()
-            .map(|pos| match *pos {
-                Some(p) => flipped[p]
-                    .as_deref()
-                    .unwrap_or(&values(&sol.samples[p])[..s]),
-                None => &zeros,
+            .zip(&flipped)
+            .map(|(c, flipped)| match (c, flipped) {
+                (_, Some(f)) => f.as_slice(),
+                (Some((pos, _)), None) => column(*pos),
+                (None, None) => &zeros,
             })
             .collect();
 
@@ -224,6 +228,23 @@ impl Model {
                 .collect(),
             variable_bounds,
         })
+    }
+
+    /// Names of the columns that `sol` needs: the variables of the model, and the
+    /// binary of each inverted binary that has no column of its own.
+    fn required_columns(&self, sol: &Solution) -> Vec<String> {
+        let mut names: Vec<String> = self.vars().map(|v| v.name().unwrap()).collect();
+        let env = self.environment.read_arc();
+        let used = once(&self.objective)
+            .chain(self.constraints.iter().map(|(_, c)| &c.lhs))
+            .flat_map(Expression::var_indices);
+        for v in used.filter_map(|v| env.get(v).ok()) {
+            if v.vtype() == Vtype::InvertedBinary && !sol.samples.contains_key(&v.name.0) {
+                let x = v.inverted.and_then(|x| env.get(x).ok());
+                names.push(x.unwrap_or(v).name.0.to_string());
+            }
+        }
+        names
     }
 }
 
@@ -495,10 +516,7 @@ mod tests {
 
     /// The former evaluation, one sample at a time, as the reference.
     fn reference(m: &Model, sol: &Solution, tol: Option<f64>) -> LunaModelResult<Solution> {
-        check_alignment(
-            &m.vars().map(|v| v.name().unwrap()).collect::<Vec<_>>(),
-            &sol.variable_names(),
-        )?;
+        check_alignment(&m.required_columns(sol), &sol.variable_names())?;
 
         let num_samples = sol.len();
 
@@ -985,6 +1003,44 @@ mod tests {
             format!("{:?}", new.unwrap_err()),
             format!("{:?}", old.unwrap_err())
         );
+    }
+
+    #[test]
+    fn inverted_binary_without_a_column_reads_one_minus_x() {
+        let mut m = Model::new(None, None);
+        let x = m.add_var("x", Vtype::Binary, None).unwrap();
+        let nx = m.environment.insert_inverted(&x).unwrap().id();
+        let mut obj = Expression::new(m.environment.clone());
+        obj.linear += (nx, 2.0);
+        m.set_objective(obj, None).unwrap();
+        let mut lhs = Expression::new(m.environment.clone());
+        lhs.linear += (nx, 1.0);
+        m.add_constraint(
+            Constraint::new(lhs, 0.0, Comparator::Le, None).unwrap(),
+            Some("c".into()),
+        )
+        .unwrap();
+        let mut sol = Solution {
+            samples: IndexMap::from([("x".to_string(), Column::binary(vec![1.0, 0.0]))]),
+            counts: vec![1; 2],
+            ..Default::default()
+        };
+
+        let res = m.evaluate_solution(&sol).unwrap();
+        assert_eq!(res.obj_values, Some(vec![0.0, 2.0]));
+        assert_eq!(res.constraints["c"], [true, false]);
+        assert_eq!(res.feasible, Some(vec![true, false]));
+
+        let mut lookup = SolutionLookup::new(&m.environment.read_arc(), &sol).unwrap();
+        for (sample, want) in sol.samples().zip([[1.0, 0.0], [0.0, 1.0]]) {
+            lookup.update(&sample).unwrap();
+            assert_eq!(lookup.lu, want);
+        }
+
+        // Without a column for `x`, the value of `~x` is unknown.
+        sol.samples.shift_remove("x");
+        let err = m.evaluate_solution(&sol).unwrap_err().to_string();
+        assert!(err.contains("variable 'x' is not contained"), "{err}");
     }
 
     #[test]

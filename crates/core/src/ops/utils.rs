@@ -1,5 +1,6 @@
 //! Shared helper types and functions used by operator implementations.
 
+use std::collections::HashSet;
 use std::fmt::Debug;
 use std::ops::Mul;
 
@@ -368,6 +369,8 @@ pub struct SolutionLookup {
     pub lu: Vec<Bias>,
     vids: Vec<u32>,
     inverted: Vec<bool>,
+    /// `(inverted binary, its binary)` where only the binary has a column.
+    derived: Vec<(u32, u32)>,
 }
 
 impl SolutionLookup {
@@ -386,12 +389,29 @@ impl SolutionLookup {
             inverted.push(is_inv);
         }
 
-        Ok(SolutionLookup { lu, vids, inverted })
+        let has_column: HashSet<u32> = vids.iter().copied().collect();
+        let derived = env
+            .variables
+            .iter()
+            .filter(|(vid, var)| var.vtype == InvertedBinary && !has_column.contains(*vid))
+            .filter_map(|(&vid, var)| Some((vid, var.inverted?)))
+            .filter(|(_, x)| has_column.contains(x))
+            .collect();
+
+        Ok(SolutionLookup {
+            lu,
+            vids,
+            inverted,
+            derived,
+        })
     }
 
     pub fn update(&mut self, sample: &SampleView) -> LunaModelResult<()> {
         for (i, v) in sample.iter().enumerate() {
             self.lu[self.vids[i] as usize] = if self.inverted[i] { 1.0 - v } else { v };
+        }
+        for &(inv, x) in &self.derived {
+            self.lu[inv as usize] = 1.0 - self.lu[x as usize];
         }
         Ok(())
     }
