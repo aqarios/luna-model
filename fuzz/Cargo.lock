@@ -445,6 +445,7 @@ dependencies = [
  "num-traits",
  "parking_lot 0.13.0",
  "rand",
+ "rustc-hash",
  "smallvec",
  "sqids",
  "strum",

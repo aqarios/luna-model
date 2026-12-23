@@ -1,10 +1,7 @@
 //! Standalone Python utility functions exposed by the binding crate.
-use lunamodel_core::{
-    ArcEnv, Expression,
-    ops::{LmAddAssign, LmMulAssign},
-    prelude::VarRef,
-};
-use lunamodel_error::{LunaModelResult, py::PyStartCannotBeInferredError};
+use lunamodel_core::{ArcEnv, Expression, ops::ProductSum};
+use lunamodel_error::py::PyStartCannotBeInferredError;
+use lunamodel_types::VarIdx;
 use numpy::{
     PyArray, PyArrayDyn, PyReadonlyArrayDyn,
     ndarray::{ArrayD, IxDyn},
@@ -31,26 +28,56 @@ pub fn quicksum(
     start: Option<PyExprArg>,
 ) -> PyResult<PyExpression> {
     let items = collect_items(iterable)?;
-    let mut acc: PyExpression = match start {
-        Some(s) => s.into(),
-        None => Expression::empty(infer_env(py, &items)?).into(),
+    let (env, mut start) = match start {
+        Some(s) => {
+            let mut acc: PyExpression = s.into();
+            if items.len() < MIN_ITEMS {
+                for item in items {
+                    acc.__iadd__(read_item(&item?)?)?;
+                }
+                return Ok(acc);
+            }
+            (acc.environment()?.env, Some(acc))
+        }
+        None => (infer_env(py, &items)?, None),
     };
 
-    for item in items.into_iter() {
-        let item = item?;
-        if let Ok(e) = item.getattr("_expr") {
-            acc.__iadd__(OpsOther::Expr(e.extract()?))?;
-        } else if let Ok(v) = item.getattr("_v") {
-            acc.__iadd__(OpsOther::Var(v.extract()?))?;
-        } else {
-            let obj = item.extract::<OpsOther>()?;
-            acc.__iadd__(obj)?;
-        }
-        // TODO: return a well error in the else else case.
-        // i.e., no Expression, PyExpression, Variable, PyVariable, or number
+    let mut sum = ProductSum::new(env);
+    if let Some(acc) = &start {
+        sum.add_expr(&acc.expr.read(), 1.0);
     }
+    let added = items
+        .into_iter()
+        .try_for_each(|item| add_item(&mut sum, read_item(&item?)?));
+    let Some(acc) = &mut start else {
+        added?;
+        return Ok(sum.take().into());
+    };
+    // `start` is updated in place, up to the first item that fails.
+    acc.expr.set(sum.take())?;
+    added?;
+    Ok(acc.clone())
+}
 
-    Ok(acc)
+/// Smallest number of items for which `quicksum` rebuilds `start`. Fewer items are
+/// added to it directly, since `start` can have many more terms than the items.
+const MIN_ITEMS: usize = 256;
+
+/// Adds one item of `quicksum`.
+fn add_item(sum: &mut ProductSum, item: OpsOther) -> PyResult<()> {
+    match item {
+        OpsOther::Num(b) => sum.add_vars(&[], b)?,
+        OpsOther::Var(v) => {
+            sum.check_var(&v.v)?;
+            sum.add_vars(&[v.v.id()], 1.0)?;
+        }
+        OpsOther::Expr(e) => {
+            let expr = e.expr.read();
+            sum.check_expr(&expr)?;
+            sum.add_expr(&expr, 1.0);
+        }
+    }
+    Ok(())
 }
 
 /// Multiplies the items of `iterable` into one expression, in place.
@@ -129,9 +156,10 @@ pub fn sum_of_products<'py>(
     operands: Vec<Bound<'py, PyAny>>,
     axes: usize,
 ) -> PyResult<Bound<'py, PyArrayDyn<Py<PyAny>>>> {
+    let mut sum = ProductSum::new(env.env.clone());
     let arrays = operands
         .iter()
-        .map(read_factors)
+        .map(|op| read_factors(&sum, op))
         .collect::<PyResult<Vec<_>>>()?;
     let ndim = arrays.iter().map(|a| a.ndim()).max().unwrap_or(0);
     if arrays.is_empty() || axes > ndim {
@@ -162,25 +190,36 @@ pub fn sum_of_products<'py>(
     let (outputs, terms) = (out_shape.iter().product(), sum_shape.iter().product());
     // The views share one shape, so their iterators run in step, term by term.
     let mut iters: Vec<_> = views.iter().map(|v| v.iter()).collect();
-    let (mut factors, mut vars) = (Vec::new(), Vec::new());
+    let (mut vars, mut exprs) = (Vec::new(), Vec::new());
     let mut out = Vec::with_capacity(outputs);
     for _ in 0..outputs {
-        let mut acc = Expression::empty(env.env.clone());
         for _ in 0..terms {
-            factors.clear();
-            factors.extend(iters.iter_mut().filter_map(Iterator::next));
-            add_term(&mut acc, &factors, &mut vars)?;
+            let mut bias = 1.0;
+            vars.clear();
+            exprs.clear();
+            for factor in iters.iter_mut().filter_map(Iterator::next) {
+                match factor {
+                    Factor::Num(b) => bias *= b,
+                    Factor::Var(v) => vars.push(*v),
+                    Factor::Expr(e) => exprs.push(e),
+                }
+            }
+            if exprs.is_empty() {
+                sum.add_vars(&vars, bias)?;
+            } else {
+                sum.add_exprs(&mut vars, &exprs, bias)?;
+            }
         }
-        out.push(Py::new(py, PyExpression::new(acc))?);
+        out.push(Py::new(py, PyExpression::new(sum.take()))?);
     }
     let out = ArrayD::from_shape_vec(IxDyn(out_shape), out).expect("one result per output");
     Ok(PyArray::from_owned_object_array(py, out))
 }
 
 /// Reads each element of a numpy array once. Float64 arrays need no Python objects.
-fn read_factors(array: &Bound<PyAny>) -> PyResult<ArrayD<OpsOther>> {
+fn read_factors(sum: &ProductSum, array: &Bound<PyAny>) -> PyResult<ArrayD<Factor>> {
     if let Ok(nums) = array.extract::<PyReadonlyArrayDyn<f64>>() {
-        return Ok(nums.as_array().mapv(OpsOther::Num));
+        return Ok(nums.as_array().map(|&b| Factor::Num(b)));
     }
     let objs: PyReadonlyArrayDyn<Py<PyAny>> = match array.extract() {
         Ok(objs) => objs,
@@ -190,13 +229,37 @@ fn read_factors(array: &Bound<PyAny>) -> PyResult<ArrayD<OpsOther>> {
     let objs = objs.as_array();
     let items = objs
         .iter()
-        .map(|o| read_factor(o.bind(array.py())))
+        .map(|o| read_factor(sum, o.bind(array.py())))
         .collect::<PyResult<Vec<_>>>()?;
     Ok(ArrayD::from_shape_vec(objs.raw_dim(), items).expect("one factor per element"))
 }
 
+/// One element of an operand, checked against the environment of the sum.
+enum Factor {
+    Num(f64),
+    Var(VarIdx),
+    /// A copy, since a guard could deadlock where an expression occurs twice.
+    Expr(Expression),
+}
+
+/// Reads one element and checks its environment.
+fn read_factor(sum: &ProductSum, obj: &Bound<PyAny>) -> PyResult<Factor> {
+    Ok(match read_item(obj)? {
+        OpsOther::Num(b) => Factor::Num(b),
+        OpsOther::Var(v) => {
+            sum.check_var(&v.v)?;
+            Factor::Var(v.v.id())
+        }
+        OpsOther::Expr(e) => {
+            let expr = e.expr.clone().into();
+            sum.check_expr(&expr)?;
+            Factor::Expr(expr)
+        }
+    })
+}
+
 /// Reads a number, variable or expression.
-fn read_factor(obj: &Bound<PyAny>) -> PyResult<OpsOther> {
+fn read_item(obj: &Bound<PyAny>) -> PyResult<OpsOther> {
     // `OpsOther::extract` raises and formats an error for each variant it skips,
     // which costs more than the whole term.
     if let Some(v) = obj.getattr_opt(intern!(obj.py(), "_v"))? {
@@ -206,37 +269,4 @@ fn read_factor(obj: &Bound<PyAny>) -> PyResult<OpsOther> {
         return Ok(OpsOther::Expr(e.extract()?));
     }
     obj.extract()
-}
-
-/// Adds the product of `factors` to `acc` in place.
-fn add_term(
-    acc: &mut Expression,
-    factors: &[&OpsOther],
-    vars: &mut Vec<VarRef>,
-) -> LunaModelResult<()> {
-    // A plain sum, as in `np.sum`, adds the expression without a copy.
-    if let [OpsOther::Expr(e)] = factors {
-        return acc.add_assign(&e.expr);
-    }
-    let mut bias = 1.0;
-    let mut prod: Option<Expression> = None;
-    vars.clear();
-    for factor in factors {
-        match factor {
-            OpsOther::Num(b) => bias *= b,
-            OpsOther::Var(v) => vars.push(v.v.clone()),
-            OpsOther::Expr(e) => match prod.as_mut() {
-                Some(p) => p.mul_assign(&e.expr)?,
-                None => prod = Some(e.expr.clone().into()),
-            },
-        }
-    }
-    let Some(mut prod) = prod else {
-        return acc.add_product(vars, bias);
-    };
-    for v in vars.iter() {
-        prod.mul_assign(v)?;
-    }
-    prod.mul_assign(bias)?;
-    acc.add_assign(&prod)
 }
