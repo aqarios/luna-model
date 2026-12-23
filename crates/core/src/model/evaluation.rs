@@ -38,7 +38,7 @@ impl Model {
     ///
     /// With the `parallel` Cargo feature, solutions with at least 64 samples
     /// and a work (terms of the objective and the constraints times samples)
-    /// of at least 1,000,000 use up to 4 threads, and all threads from a work
+    /// of at least 3,000,000 use up to 4 threads, and all threads from a work
     /// of 20,000,000 on, but no more than `LM_THREADS` allows (all threads if
     /// it is unset or `0`). The result does not depend on the number of
     /// threads.
@@ -443,16 +443,25 @@ fn threads_for(max: usize, s: usize, terms: usize) -> usize {
 #[cfg(feature = "parallel")]
 const PAR_MIN_SAMPLES: usize = 64;
 
-/// Work (terms times samples) from which `evaluate_solution` uses threads. On
-/// the Apple M5, 4 threads are faster than one on all 41 inputs from here on
-/// (1.54 times as fast in the median), but on only 6 of 10 inputs between
-/// 500,000 and 1,000,000, and on none of 13 inputs below.
+/// Work (terms times samples) from which `evaluate_solution` uses threads.
+/// From here on, 4 awake threads are faster than one on all 23 inputs on an
+/// Apple M5 (2.0 times as fast in the median) and on all 36 inputs on an AMD
+/// Threadripper 9960X (1.95 times).
+// shortcut: the value favors calls after an idle pause. From 1,000,000 on, 4
+// threads are 1.2 to 1.5 times as fast in the median if the pool is awake, but
+// on the Threadripper it takes 100 to 200 µs to wake it after 50 ms, and one
+// thread is then faster on 15 of 18 inputs below 3,000,000. Lower the value if
+// most callers evaluate small solutions in a tight loop.
 #[cfg(feature = "parallel")]
-const PAR_MIN_WORK: usize = 1_000_000;
+const PAR_MIN_WORK: usize = 3_000_000;
 
-/// Work from which `evaluate_solution` uses all threads. On the Apple M5 with
-/// 10 threads, they take between 1% more and 30% less time than 4 threads from
-/// here on. Below, they are slower than 4 threads on 23 of 30 inputs.
+/// Work from which `evaluate_solution` uses all threads.
+// shortcut: from here on, all threads are faster than 4 on 8 of 11 inputs on
+// the Apple M5 (10 threads) and on 23 of 24 on the Threadripper (48 threads on
+// 24 cores), where they lose 14% on the other. Below, they are slower on most
+// inputs. On the Threadripper, 24 threads take up to 24% less time than 48
+// below 200,000,000 but up to 31% more above; measure a cap per core count if
+// calls between these values matter.
 #[cfg(feature = "parallel")]
 const PAR_ALL_WORK: usize = 20_000_000;
 
@@ -796,6 +805,7 @@ mod tests {
     #[test]
     fn many_blocks_match_old() {
         // 60 variables: blocks of 256 samples; 1000 samples end in a block of 232.
+        // 2000 samples are enough work for the thread pool, see `PAR_MIN_WORK`.
         let mut rng = StdRng::seed_from_u64(3);
         let sh = Shape {
             vars: 60,
@@ -805,7 +815,7 @@ mod tests {
             inverted: true,
         };
         let m = random_model(&mut rng, &sh);
-        for s in [255, 256, 257, 1000] {
+        for s in [255, 256, 257, 1000, 2000] {
             let sol = random_solution(&mut rng, &m, s, 0.001);
             check(
                 &m.evaluate_solution(&sol).unwrap(),

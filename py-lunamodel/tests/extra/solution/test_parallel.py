@@ -59,14 +59,14 @@ def evaluation_input(n_rows: int) -> tuple[Model, Solution]:
 
 
 def test_evaluate_threads_give_equal_results(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 210 terms times 10,000 rows: more work than the threshold for threads.
-    model, sol = evaluation_input(10_000)
+    # 210 terms times 20,000 rows: more work than the threshold for threads.
+    model, sol = evaluation_input(20_000)
     results = []
     for threads in ["1", "3"]:
         monkeypatch.setenv("LM_THREADS", threads)
         results.append(model.evaluate(sol))
     one, three = results
-    assert len(one.samples) > 1_000_000 // 210
+    assert len(one.samples) > 3_000_000 // 210
     assert np.array_equal(one.obj_values, three.obj_values)
     assert [r.feasible for r in one.results] == [r.feasible for r in three.results]
 
